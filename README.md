@@ -18,4 +18,8 @@
   - 入口：[SKILL.md](./product-arena-01-5a9928c1/SKILL.md)
   - 提交说明：[SUBMISSION.md](./product-arena-01-5a9928c1/SUBMISSION.md)
 
+- [product-arena-09-0e8befd4](./product-arena-09-0e8befd4) —— Nanopublication 证据化主张与可核验导出（Reading · Nanopublication）
+  - 入口：[SKILL.md](./product-arena-09-0e8befd4/SKILL.md)
+  - 提交说明：[SUBMISSION.md](./product-arena-09-0e8befd4/SUBMISSION.md)
+
 每个目录即该题的一次正式提交（Skill 包），与平台提交的产物内容一致。
