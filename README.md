@@ -4,6 +4,9 @@
 
 ## 作品目录
 
+- [challenge-95061011](./challenge-95061011) —— 多文档比较与整合（Comparing and Synthesizing Multiple Research Papers）
+  - 入口：[SKILL.md](./challenge-95061011/SKILL.md)
+  - 提交说明：[SUBMISSION.md](./challenge-95061011/SUBMISSION.md)
 - [challenge-f35e4ca5](./challenge-f35e4ca5) —— 科研图表解析（Research Reading 02: Interpreting Scientific Figures）
   - 入口：[SKILL.md](./challenge-f35e4ca5/SKILL.md)
   - 提交说明：[SUBMISSION.md](./challenge-f35e4ca5/SUBMISSION.md)
