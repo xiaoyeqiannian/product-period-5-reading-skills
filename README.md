@@ -7,5 +7,8 @@
 - [challenge-f35e4ca5](./challenge-f35e4ca5) —— 科研图表解析（Research Reading 02: Interpreting Scientific Figures）
   - 入口：[SKILL.md](./challenge-f35e4ca5/SKILL.md)
   - 提交说明：[SUBMISSION.md](./challenge-f35e4ca5/SUBMISSION.md)
+- [product-arena-08-3027d350](./product-arena-08-3027d350) —— 文献文档解析（Reading 01 · Research PDF Parsing）
+  - 入口：[SKILL.md](./product-arena-08-3027d350/SKILL.md)
+  - 提交说明：[SUBMISSION.md](./product-arena-08-3027d350/SUBMISSION.md)
 
 每个目录即该题的一次正式提交（Skill 包），与平台提交的产物内容一致。
