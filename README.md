@@ -11,4 +11,8 @@
   - 入口：[SKILL.md](./product-arena-08-3027d350/SKILL.md)
   - 提交说明：[SUBMISSION.md](./product-arena-08-3027d350/SUBMISSION.md)
 
+- [product-arena-01-5a9928c1](./product-arena-01-5a9928c1) —— 文献翻译（Reading 03 · Research Paper Translation）
+  - 入口：[SKILL.md](./product-arena-01-5a9928c1/SKILL.md)
+  - 提交说明：[SUBMISSION.md](./product-arena-01-5a9928c1/SUBMISSION.md)
+
 每个目录即该题的一次正式提交（Skill 包），与平台提交的产物内容一致。
