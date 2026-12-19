@@ -11,21 +11,21 @@
 
 ## Call steps
 
-1. Read `/input/case.json`, `task.md`, and every supplied file before making claims.
+1. Read `/input/case.json`, `task.md`, and every supplied file before making claims. Derive expected fields and case ids from the actual contract: a scalar `case_id` or one `case` object means one fixed case; a `case_ids` list or `cases[].case_id` array means an ordered batch (two, three, or more cases, possibly with repeated ids). Never assume a fixed count.
 2. Run `python3 scripts/inventory.py --input /input --output /app/work/input_inventory.json` to obtain deterministic relative-path order, `size_bytes`, `sha256`, `media_type`, `readable`.
-3. For each case, follow the workflow in `SKILL.md`: locate evidence (`file:line` or JSON pointer), snapshot environment, transcribe parameters with provenance, run the supplied method preserving stdout/stderr/exit code, recompute with an explicit tolerance formula, and classify each claim.
-4. Use `python3 scripts/compare_values.py --paper <v> --computed <v> --unit <u> --tolerance <t> --mode <absolute|relative|percent> --denominator <paper|computed>` to emit a normalization record; copy the record fields into `evidence_resolution`.
-5. Assemble `/app/output/result.json` with exactly the twelve top-level fields documented in `references/result-schema.md`; keep logs and raw artifacts under `/app/output`.
-6. Self-check: `python3 scripts/check_result.py --result /app/output/result.json --output /app/output --input /input --contract /input/case.json`. It prints a JSON report, writes `artifact_registry.json` (SHA-256 for every output file), and exits non-zero on failures.
+3. For each case, follow the workflow in `SKILL.md`: locate evidence (`file:line` or JSON pointer), snapshot environment, transcribe parameters with provenance, run the supplied method through `scripts/run_capture.py --run-id <id> --case-id <id> --cwd <dir> --log-dir <dir> --artifact <expected> [--numeric-file <json> --numeric-key <key> --expected <value> --tolerance <t> --numeric-mode absolute|relative] -- <command>` so exit code, stdout/stderr emptiness, artifact existence/size/SHA-256, and numeric check are captured separately, then classify silent success, silent failure, success-but-missing-artifact, or artifact-value-mismatch.
+4. Use `python3 scripts/compare_values.py --paper <v> --computed <v> --unit <u> --tolerance <t> --mode <absolute|relative|percent> --denominator paper [--rounding <n>]` to emit a normalization record. `paper` is always the reference and `computed` the candidate; relative/percent error is `|computed - paper| / |paper|`, zero reference with equal values gives error 0 and within tolerance, zero reference with non-zero difference gives `error: null` and `not_evaluable`, and tolerance uses the unrounded decimal error with inclusive `<=`. Copy the record fields into `evidence_resolution`.
+5. Assemble `/app/output/result.json`: use the contract's top-level fields (standard contract: exactly twelve fields documented in `references/result-schema.md`). For a single-case contract emit scalar `case_id`; for an ordered batch emit the ordered `case_id` list and the six-field `aggregate` batch summary. Keep logs and raw artifacts under `/app/output`.
+6. Self-check: `python3 scripts/check_result.py --result /app/output/result.json --output /app/output --input /input --contract /input/case.json`. It detects duplicate JSON keys, adapts to single-case or ordered-batch contracts, checks observed case coverage (no fabrication, omission, overwrite, or placeholders), writes `artifact_registry.json` (SHA-256 for every output file), and exits non-zero on failures.
 
 ## Input and output
 
-- Input: the task directory (`case.json` with `output_contract`, `case_ids`, `cases`; `task.md`; paper and materials).
+- Input: the task directory (`case.json` with the actual `output_contract` and either a scalar/single case or `case_ids`/`cases`; `task.md`; paper and materials).
 - Output: `/app/output/result.json` plus preserved logs, generated tables/figures, and `artifact_registry.json`. Intermediate scripts and notes stay in the work directory (not required in the output).
 
 ## Key method
 
-Inventory everything; bind each value to a locator and provenance class; separate paper-reported values from computed values; state one normalization formula and tolerance rule per comparison; keep missing, unreadable, inaccessible, empty-artifact, silent non-zero exit, `not_reproduced`, `not_evaluable`, and conflicts distinct; close every requested claim with a result row or a failure-ledger entry.
+Inventory everything; bind each value to a locator and provenance class; separate paper-reported reference values from computed candidate values; state one normalization formula, reference direction, and tolerance rule per comparison; capture execution facts and reproduction verdicts separately; keep missing, unreadable, inaccessible, empty-artifact, silent non-zero exit, `not_reproduced`, `not_evaluable`, and conflicts distinct; close every requested claim with a result row or a failure-ledger entry.
 
 ## Limits
 
@@ -35,8 +35,8 @@ Inventory everything; bind each value to a locator and provenance class; separat
 
 ## Failure handling
 
-If a command exits non-zero, produces no output, or an artifact is zero bytes, record the actual exit code, stderr, and `empty_artifact` marking; set the affected claim to `partial`, `not_evaluable`, or `failed`. If `check_result.py` reports an error, set the affected case to `failed`, add the check error to `failure_ledger`, and do not claim success. If a source is missing or unreadable, record the observed reason and the next human action.
+If a command exits non-zero, produces no output, or an artifact is zero bytes, record the actual exit code, stderr, and `empty_artifact` marking; classify silent failure, success-missing-artifact, or value mismatch and set the affected claim to `partial`, `not_evaluable`, or `failed`. If `check_result.py` reports an error, set the affected case to `failed`, add the check error to `failure_ledger`, and do not claim success. If a source is missing or unreadable, record the observed reason and the next human action.
 
 ## Self-check
 
-Run `check_result.py` and confirm: 12 exact top-level fields; observed ordered `case_id`; every requested claim covered; every artifact inside output with recorded SHA-256; every locator resolves; aggregate counts match; `artifact_registry.json` exists. See `references/checklist.md`.
+Run `check_result.py` and confirm: contract-required top-level fields; observed `case_id` shape and order matching the contract; every requested claim covered; every artifact inside output with recorded SHA-256; every locator resolves; aggregate consistent with single-case or batch mode; `artifact_registry.json` exists. See `references/checklist.md`.

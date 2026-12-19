@@ -8,18 +8,20 @@ Evidence-grounded Skill for reproducing and validating numerical methods from re
 - `SUBMISSION.md` — submission statement (好任务 / 好作品 / 好效果).
 - `scripts/` — reusable Python 3 standard-library helpers:
   - `inventory.py` — deterministic input inventory with SHA-256.
-  - `compare_values.py` — unit normalization and tolerance comparison records.
-  - `check_result.py` — local contract check and artifact SHA-256 registry.
+  - `compare_values.py` — unit normalization, reference-direction binding, and tolerance comparison records.
+  - `run_capture.py` — real-process evidence recorder separating exit code, streams, artifacts, and numeric checks.
+  - `check_result.py` — adaptive contract check (single case or ordered batch) and artifact SHA-256 registry.
 - `references/` — usage, schema, checklist, template, and a synthetic minimal example.
 - `GITHUB_URL.txt` — public work link for this submission.
 
 ## Quick start
 
-1. Read `/input/case.json`, `task.md`, and every supplied file.
-2. Run the supplied numerical methods and keep raw commands, logs, exit codes, and artifacts under `/app/output`.
-3. Assemble `/app/output/result.json` with the twelve required top-level fields.
-4. Validate with `python3 scripts/check_result.py --result /app/output/result.json --output /app/output --input /input --contract /input/case.json`.
+1. Read `/input/case.json`, `task.md`, and every supplied file; derive the expected case ids and output fields from the actual contract instead of assuming a fixed case count.
+2. Run supplied numerical methods through `scripts/run_capture.py` and keep raw commands, logs, exit codes, and artifacts under `/app/output`.
+3. Compare paper reference vs computed values with `scripts/compare_values.py` (paper is the reference denominator; unrounded comparison, display rounding separate).
+4. Assemble `/app/output/result.json` with the required fields (standard contract: twelve top-level fields; scalar `case_id` for one case or ordered list for a batch).
+5. Validate with `python3 scripts/check_result.py --result /app/output/result.json --output /app/output --input /input --contract /input/case.json`.
 
 Dependencies: Python 3.8+ standard library only; no network access. See `references/usage.md` for details.
 
-Version: 1.0. Maintainer: skill author; extend scripts without changing the result contract.
+Version: 1.1. Maintainer: skill author; extend scripts without changing the result contract.
