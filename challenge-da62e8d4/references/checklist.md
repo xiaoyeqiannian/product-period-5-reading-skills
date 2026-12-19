@@ -1,7 +1,6 @@
 # Self-check checklist before returning
 
 - [ ] Read `/input/case.json`, `task.md`, and every supplied file; inventory in deterministic relative-path order with `size_bytes`, `sha256`, `media_type`, `readable`.
-- [ ] Capture a deterministic environment snapshot with `scripts/env_snapshot.py` (whitelisted runtime/package facts, no environment variables or credentials) and keep its `content_sha256` verifiable.
 - [ ] Derive expected top-level fields and case ids from the actual contract; never hardcode one, two, or three cases.
 - [ ] `result.json` is valid JSON without duplicate keys and has exactly the required top-level fields (standard 12).
 - [ ] `case_id` is a scalar for a single-case contract or an ordered list for a batch; observed ids match the contract including duplicates; no placeholders, omissions, fabrication, or overwrites.

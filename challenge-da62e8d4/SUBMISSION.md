@@ -19,8 +19,6 @@
 - `scripts/compare_values.py`、`scripts/run_capture.py`、`scripts/check_result.py`：可复用的比较、执行取证与契约自查工具。
 - `GITHUB_URL.txt`：指向公开 GitHub 作品目录，评审无需登录即可打开。
 
-版本 1.4 在 170621（v1.1，平台 71 分）基础上新增并显式激活 `scripts/env_snapshot.py`：主流程与收尾步骤要求写出确定性环境快照 `/app/output/env_snapshot.json`（白名单运行时事实、声明包与资源约束核对、规范 `content_sha256`、`--verify` 校验，不导出环境变量或凭证）；其余脚本与提示内容保持不变。
-
 全部资源均为 UTF-8 文本、Python 3 标准库脚本，无网络依赖、无符号链接与二进制文件，可按包内相对路径直接复用。
 
 ## 好效果
@@ -33,7 +31,7 @@
 
 - `SKILL.md`：Skill 入口与完整工作流（含资源、用法与限制）。
 - `SUBMISSION.md`、`README.md`、`GITHUB_URL.txt`。
-- `scripts/inventory.py`、`scripts/compare_values.py`、`scripts/run_capture.py`、`scripts/env_snapshot.py`、`scripts/check_result.py`。
+- `scripts/inventory.py`、`scripts/compare_values.py`、`scripts/run_capture.py`、`scripts/check_result.py`。
 - `references/usage.md`、`references/result-schema.md`、`references/checklist.md`、`references/result-template.json`、`references/minimal-example.md`。
 
 本提交包只含文本文件，不含账号凭证、API Key 或正式测试答案与正式测试输出。

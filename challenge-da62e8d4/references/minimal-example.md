@@ -6,7 +6,6 @@
 
 ```bash
 python3 scripts/inventory.py --input /input --output /app/work/input_inventory.json
-python3 scripts/env_snapshot.py --output /app/output/env_snapshot.json --seed 0
 python3 scripts/compare_values.py --paper 0.125 --computed 0.126 --unit dimensionless --tolerance 0.01 --mode relative --denominator paper
 python3 scripts/run_capture.py --run-id demo --cwd /app/work --log-dir /app/output/logs --artifact /app/output/demo.json -- /bin/sh -c 'printf "{\"value\": 0.126}\n" > /app/output/demo.json'
 python3 scripts/check_result.py --result /app/output/result.json --output /app/output --input /input --contract /input/case.json

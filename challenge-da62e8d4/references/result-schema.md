@@ -19,10 +19,6 @@ The contract supplied by the task defines the exact top-level fields. The standa
 - `failure_ledger`: one entry per missing/unreadable/inaccessible input, failed or partial execution, silent non-zero exit, or empty artifact, with observed reason and next action.
 - `change_record`: ordered record of operations that changed files or state.
 
-## Environment snapshot
-
-`env_snapshot.py` emits `schema_version: env-snapshot.v1` with a whitelisted `runtime` block (`python_version`, `python_version_info`, `platform`, `system`, `executable`, `cwd`, `seed`, `requested_packages`), optional `declared_resources` (path/size/SHA-256/parsed declarations), `resource_checks` (`satisfied: true|false|null`), and canonical `content_sha256`. `--verify <file>` recomputes the hash excluding `content_sha256` and the optional volatile `generated_at_utc`; tampering or mismatch exits 1.
-
 ## Comparison and execution records
 
 `compare_values.py` emits `reference_role` (`paper_is_reference_computed_is_candidate` by default) and warns via `reference_role_warning` if `computed` is used as the denominator. Relative/percent errors with a zero reference produce `error: 0` for equal zeros and `error: null`, `zero_reference: undefined_nonzero_difference` otherwise. `within_tolerance` compares the unrounded error with `<=`; `rounded_error` is display-only.
