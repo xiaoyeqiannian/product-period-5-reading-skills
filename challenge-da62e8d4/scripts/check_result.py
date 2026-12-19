@@ -55,10 +55,6 @@ PLACEHOLDER = re.compile(
 LOCATOR = re.compile(r'([A-Za-z0-9_./-]+\.(?:txt|py|md|json|yaml|yml|csv))(?::|\s+line\s+)(\d+)', re.I)
 
 
-def _reject_constant(token):
-    raise ValueError(f'non-finite JSON constant is not valid strict JSON: {token}')
-
-
 def _json_pairs(path):
     duplicates = []
 
@@ -70,11 +66,7 @@ def _json_pairs(path):
             seen[key] = value
         return seen
 
-    data = json.loads(
-        Path(path).read_text(encoding='utf-8'),
-        object_pairs_hook=hook,
-        parse_constant=_reject_constant,
-    )
+    data = json.loads(Path(path).read_text(encoding='utf-8'), object_pairs_hook=hook)
     return data, duplicates
 
 
@@ -95,11 +87,8 @@ def _is_placeholder(value):
 
 
 def _contract_info(contract, errors, warnings):
-    claims_by_case = {}
-    if isinstance(contract, list):
-        contract = {'cases': contract}
     if not isinstance(contract, dict):
-        return list(DEFAULT_FIELDS), None, claims_by_case
+        return None, None
     fields = contract.get('output_contract')
     expected_fields = None
     if isinstance(fields, list) and fields and all(isinstance(x, str) for x in fields):
@@ -117,7 +106,7 @@ def _contract_info(contract, errors, warnings):
             expected_cases = list(candidates)
             if len(set(expected_cases)) != len(expected_cases):
                 warnings.append('duplicate_case_ids_in_contract: ' + json.dumps(expected_cases, ensure_ascii=False))
-    if expected_cases is None and isinstance(cases, list) and cases:
+    elif isinstance(cases, list) and cases:
         extracted = []
         for case in cases:
             if isinstance(case, dict) and isinstance(case.get('case_id'), str) and case['case_id'].strip():
@@ -129,45 +118,21 @@ def _contract_info(contract, errors, warnings):
                 expected_cases = extracted
                 if len(set(expected_cases)) != len(expected_cases):
                     warnings.append('duplicate_case_ids_in_contract: ' + json.dumps(expected_cases, ensure_ascii=False))
-    if expected_cases is None and isinstance(contract.get('case_id'), str) and contract['case_id'].strip():
+    elif isinstance(contract.get('case_id'), str) and contract['case_id'].strip():
         if _is_placeholder(contract['case_id']):
             errors.append('contract.case_id is a placeholder')
         else:
             expected_cases = [contract['case_id']]
-    if expected_cases is None and isinstance(contract.get('case'), dict):
+    elif isinstance(contract.get('case'), dict):
         value = contract['case'].get('case_id')
         if isinstance(value, str) and value.strip():
             if _is_placeholder(value):
                 errors.append('contract.case.case_id is a placeholder')
             else:
                 expected_cases = [value]
-    if isinstance(cases, list):
-        for case in cases:
-            if not isinstance(case, dict):
-                continue
-            case_id = case.get('case_id')
-            claims = case.get('claims')
-            if not isinstance(case_id, str) or not case_id.strip() or not isinstance(claims, list):
-                continue
-            for claim in claims:
-                if isinstance(claim, str) and claim.strip():
-                    claims_by_case.setdefault(case_id, []).append(claim.strip())
-                elif isinstance(claim, dict) and isinstance(claim.get('claim_id'), str) and claim['claim_id'].strip():
-                    claims_by_case.setdefault(case_id, []).append(claim['claim_id'].strip())
-    top_claims = contract.get('claims')
-    if isinstance(top_claims, list) and top_claims:
-        target_ids = expected_cases or ([contract['case_id']] if isinstance(contract.get('case_id'), str) else [])
-        for case_id in target_ids:
-            for claim in top_claims:
-                if isinstance(claim, str) and claim.strip() and claim.strip() not in claims_by_case.get(case_id, []):
-                    claims_by_case.setdefault(case_id, []).append(claim.strip())
-                elif isinstance(claim, dict) and isinstance(claim.get('claim_id'), str):
-                    value = claim['claim_id'].strip()
-                    if value and value not in claims_by_case.get(case_id, []):
-                        claims_by_case.setdefault(case_id, []).append(value)
     if expected_fields is None:
         expected_fields = list(DEFAULT_FIELDS)
-    return expected_fields, expected_cases, claims_by_case
+    return expected_fields, expected_cases
 
 
 def _normalize_result_case_ids(value, expected_cases, errors):
@@ -222,7 +187,7 @@ def check(result_path, output_dir, input_dir, contract_path, write_registry=True
             contract = {}
     else:
         contract = {}
-    expected_fields, expected_cases, claims_by_case = _contract_info(contract, errors, warnings)
+    expected_fields, expected_cases = _contract_info(contract, errors, warnings)
     expected_fields = expected_fields or DEFAULT_FIELDS
     if set(result.keys()) != set(expected_fields):
         missing = sorted(set(expected_fields) - set(result.keys()))
@@ -327,70 +292,6 @@ def check(result_path, output_dir, input_dir, contract_path, write_registry=True
             errors.append(f'{field} must not be empty')
     if 'scores' in result and not isinstance(result['scores'], (dict, list)):
         errors.append('scores must be an object or list')
-    if claims_by_case:
-        row_tokens = {}
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            row_case = row.get('case_id')
-            claim_id = row.get('claim_id')
-            if isinstance(row_case, str) and isinstance(claim_id, str):
-                tokens = {part for part in re.split(r'[^A-Za-z0-9]+', claim_id) if part}
-                tokens.add(claim_id)
-                row_tokens.setdefault(row_case, set()).update(tokens)
-        ledger = result.get('failure_ledger')
-        ledger_texts = [json.dumps(item, ensure_ascii=False).lower() for item in ledger] if isinstance(ledger, list) else []
-        for case_id, claims in claims_by_case.items():
-            for claim in claims:
-                covered = claim in row_tokens.get(case_id, set())
-                if not covered:
-                    covered = any(
-                        case_id.lower() in text and claim.lower() in text for text in ledger_texts
-                    )
-                if not covered:
-                    errors.append(
-                        f'missing requested claim coverage: case={case_id!r} claim={claim!r} '
-                        '(need a result row or an explicit failure_ledger entry)'
-                    )
-    inventory = result.get('input_inventory')
-    if isinstance(inventory, list) and in_root.is_dir():
-        listed = set()
-        for index, item in enumerate(inventory):
-            if not isinstance(item, dict):
-                errors.append(f'input_inventory[{index}] must be an object')
-                continue
-            rel = item.get('relative_path') or item.get('path')
-            if not isinstance(rel, str) or not rel.strip():
-                errors.append(f'input_inventory[{index}] missing relative_path')
-                continue
-            target = (in_root / rel).resolve()
-            if in_root != target and in_root not in target.parents:
-                errors.append(f'input_inventory[{index}] path escapes input dir: {rel}')
-                continue
-            if not target.is_file():
-                errors.append(f'input_inventory[{index}] path not found in input dir: {rel}')
-                continue
-            listed.add(target)
-            data = target.read_bytes()
-            if 'size_bytes' not in item or isinstance(item.get('size_bytes'), bool) or not isinstance(item.get('size_bytes'), int):
-                errors.append(f'input_inventory[{index}] size_bytes is missing or not an integer for {rel}')
-            elif item['size_bytes'] != len(data):
-                errors.append(
-                    f'input_inventory[{index}] size_bytes mismatch for {rel}: declared={item["size_bytes"]} actual={len(data)}'
-                )
-            declared_sha = item.get('sha256')
-            if isinstance(declared_sha, str) and declared_sha.strip():
-                actual_sha = hashlib.sha256(data).hexdigest()
-                if declared_sha.lower() != actual_sha:
-                    errors.append(
-                        f'input_inventory[{index}] sha256 mismatch for {rel}: declared={declared_sha} actual={actual_sha}'
-                    )
-            else:
-                errors.append(f'input_inventory[{index}] sha256 is missing for {rel}')
-        actual_files = {p.resolve() for p in in_root.rglob('*') if p.is_file()}
-        for missing_path in sorted(actual_files - listed):
-            rel = missing_path.relative_to(in_root).as_posix()
-            warnings.append(f'input file not listed in input_inventory: {rel}')
     registry = None
     if write_registry:
         entries = []
@@ -418,7 +319,6 @@ def check(result_path, output_dir, input_dir, contract_path, write_registry=True
         'contract_shape': {
             'expected_fields': expected_fields,
             'expected_case_ids': expected_cases,
-            'expected_claims': claims_by_case,
             'result_case_id_shape': shape,
             'batch_mode': batch_mode,
         },

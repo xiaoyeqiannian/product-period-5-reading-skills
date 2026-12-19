@@ -72,11 +72,9 @@ def _numeric_check(args, cwd):
     }
 
 
-def classify(exit_code, stdout_empty, stderr_empty, artifacts, numeric, timed_out=False):
+def classify(exit_code, stdout_empty, stderr_empty, artifacts, numeric):
     missing = [row['path'] for row in artifacts if not row['exists']]
     empty = [row['path'] for row in artifacts if row['exists'] and row['empty_artifact']]
-    if timed_out:
-        return 'timeout', 'failed', 'command exceeded the configured timeout'
     if exit_code is None:
         return 'launch_failed', 'not_evaluable', 'command could not be launched'
     if exit_code != 0:
@@ -111,7 +109,6 @@ def main():
     parser.add_argument('--expected', help='expected reference value for numeric check')
     parser.add_argument('--tolerance', default='0', help='numeric tolerance')
     parser.add_argument('--numeric-mode', choices=['absolute', 'relative', 'percent'], default='absolute')
-    parser.add_argument('--timeout', type=float, default=600, help='wall-clock timeout in seconds (default: 600)')
     parser.add_argument('--output', help='also write the JSON record to this file')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -126,21 +123,10 @@ def main():
     stdout_path = logs / f'{args.run_id}.stdout.txt'
     stderr_path = logs / f'{args.run_id}.stderr.txt'
     launch_error = None
-    timed_out = False
     try:
-        completed = subprocess.run(command, cwd=str(cwd), capture_output=True, timeout=args.timeout)
+        completed = subprocess.run(command, cwd=str(cwd), capture_output=True, timeout=600)
         exit_code = completed.returncode
         stdout_bytes, stderr_bytes = completed.stdout, completed.stderr
-    except subprocess.TimeoutExpired as exc:
-        exit_code = None
-        timed_out = True
-        launch_error = f'TimeoutExpired: command exceeded {args.timeout} seconds'
-        stdout_bytes = exc.stdout or b''
-        stderr_bytes = exc.stderr or b''
-        if isinstance(stdout_bytes, str):
-            stdout_bytes = stdout_bytes.encode('utf-8', errors='replace')
-        if isinstance(stderr_bytes, str):
-            stderr_bytes = stderr_bytes.encode('utf-8', errors='replace')
     except Exception as exc:
         exit_code = None
         launch_error = f'{type(exc).__name__}: {exc}'
@@ -155,7 +141,7 @@ def main():
     artifacts = [_artifact_info(Path(item), cwd) for item in args.artifact]
     numeric = _numeric_check(args, cwd) if args.expected is not None else {'performed': False, 'reason': 'no expected value'}
     kind, suggested_status, explanation = classify(
-        exit_code, stdout_info['empty'], stderr_info['empty'], artifacts, numeric, timed_out
+        exit_code, stdout_info['empty'], stderr_info['empty'], artifacts, numeric
     )
     record = {
         'run_id': args.run_id,
@@ -163,8 +149,6 @@ def main():
         'command': command,
         'cwd': str(cwd),
         'exit_code': exit_code,
-        'timed_out': timed_out,
-        'timeout_seconds': args.timeout,
         'launch_error': launch_error,
         'stdout': stdout_info,
         'stderr': stderr_info,

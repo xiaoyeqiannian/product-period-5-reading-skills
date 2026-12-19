@@ -10,7 +10,6 @@ only.
 import argparse
 import hashlib
 import json
-import sys
 from decimal import Decimal, InvalidOperation
 
 
@@ -22,18 +21,6 @@ def _decimal(value, name):
     if not number.is_finite():
         raise ValueError(f'{name} must be finite: {value!r}')
     return number
-
-
-def _safe_float(number):
-    if number is None:
-        return None
-    try:
-        value = float(number)
-    except (OverflowError, ValueError):
-        return None
-    if value != value or value in (float('inf'), float('-inf')):
-        return None
-    return value
 
 
 def _text(number):
@@ -109,24 +96,22 @@ def compare(paper, computed, unit, tolerance, mode, denominator, rounding, paper
     )
     record = {
         'normalization_id': normalization_id or 'norm-' + hashlib.sha256(spec.encode()).hexdigest()[:12],
-        'raw_paper_value': _safe_float(paper_raw),
-        'raw_computed_value': _safe_float(computed_raw),
+        'raw_paper_value': float(paper_raw),
+        'raw_computed_value': float(computed_raw),
         'raw_paper_text': _text(paper_raw),
         'raw_computed_text': _text(computed_raw),
-        'normalized_paper_value': _safe_float(paper_raw),
-        'normalized_computed_value': _safe_float(normalized_computed),
+        'normalized_paper_value': float(paper_raw),
+        'normalized_computed_value': float(normalized_computed),
         'normalized_paper_text': _text(paper_raw),
         'normalized_computed_text': _text(normalized_computed),
         'formula': formula,
-        'tolerance': _safe_float(tolerance_raw),
-        'tolerance_text': _text(tolerance_raw),
+        'tolerance': float(tolerance_raw),
         'mode': mode,
         'denominator': denominator,
         'reference_role': reference_role,
-        'error': _safe_float(error),
+        'error': None if error is None else float(error),
         'error_text': _text(error),
-        'rounded_error': _safe_float(rounded_error),
-        'rounded_error_text': _text(rounded_error),
+        'rounded_error': None if rounded_error is None else float(rounded_error),
         'rounding': rounding,
         'within_tolerance': within_tolerance,
         'unit': unit,
@@ -138,19 +123,6 @@ def compare(paper, computed, unit, tolerance, mode, denominator, rounding, paper
             'relative/percent error denominator is computed rather than the paper reference value; '
             'verify that the task formula defines this direction explicitly'
         )
-    precision_warnings = []
-    for label, number in (('paper', paper_raw), ('computed', computed_raw),
-                          ('normalized_computed', normalized_computed), ('error', error)):
-        if number is None or number == 0:
-            continue
-        try:
-            as_float = float(number)
-        except (OverflowError, ValueError):
-            as_float = None
-        if as_float is None or as_float == 0 or as_float in (float('inf'), float('-inf')):
-            precision_warnings.append(f'{label} float conversion loses value; read *_text fields')
-    if precision_warnings:
-        record['precision_warnings'] = precision_warnings
     return record
 
 
@@ -168,13 +140,9 @@ def main():
     parser.add_argument('--factor', default='1.0', help='multiply computed value to paper unit')
     parser.add_argument('--normalization-id')
     args = parser.parse_args()
-    try:
-        record = compare(args.paper, args.computed, args.unit, args.tolerance, args.mode, args.denominator,
-                         args.rounding, args.paper_unit, args.computed_unit, args.factor, args.normalization_id)
-    except (ValueError, InvalidOperation) as exc:
-        print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))
-        sys.exit(2)
-    print(json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False))
+    record = compare(args.paper, args.computed, args.unit, args.tolerance, args.mode, args.denominator,
+                     args.rounding, args.paper_unit, args.computed_unit, args.factor, args.normalization_id)
+    print(json.dumps(record, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

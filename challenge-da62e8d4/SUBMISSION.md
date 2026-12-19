@@ -19,11 +19,7 @@
 - `scripts/compare_values.py`、`scripts/run_capture.py`、`scripts/check_result.py`：可复用的比较、执行取证与契约自查工具。
 - `GITHUB_URL.txt`：指向公开 GitHub 作品目录，评审无需登录即可打开。
 
-版本 1.3 在 170621（v1.1，平台 71 分）基础上保持 `SKILL.md` 主流程指令不变，只做脚本加固与最小文档同步：
-
-- **严格 JSON 与契约校验**：`scripts/check_result.py` 拒绝 NaN/Infinity 与重复键，支持单例、有序批次与 list 形契约，核对 `input_inventory` 的 `size_bytes`/`sha256` 与实际输入文件一致，并校验契约 `cases[].claims`/`claims` 均有结果行或 `failure_ledger` 记录。
-- **确定性环境快照**：新增 `scripts/env_snapshot.py`，记录白名单运行时事实、声明包版本与资源约束核对，生成规范 `content_sha256` 并支持 `--verify`；不导出环境变量或凭证。
-- **比较与执行取证加固**：`scripts/compare_values.py` 对 NaN/Infinity/溢出返回 JSON 错误（退出码 2）并给出 `precision_warnings`，保留精确十进制文本；`scripts/run_capture.py` 将超时与启动失败分别登记，避免把超时误记为成功或普通失败。
+版本 1.4 在 170621（v1.1，平台 71 分）基础上新增并显式激活 `scripts/env_snapshot.py`：主流程与收尾步骤要求写出确定性环境快照 `/app/output/env_snapshot.json`（白名单运行时事实、声明包与资源约束核对、规范 `content_sha256`、`--verify` 校验，不导出环境变量或凭证）；其余脚本与提示内容保持不变。
 
 全部资源均为 UTF-8 文本、Python 3 标准库脚本，无网络依赖、无符号链接与二进制文件，可按包内相对路径直接复用。
 
