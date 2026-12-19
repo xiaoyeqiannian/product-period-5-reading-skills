@@ -1,0 +1,15 @@
+{
+  "_comment": "Illustrative structural template only. Never fill with invented case data.",
+  "case_id": [],
+  "status": "",
+  "input_inventory": [],
+  "source_snapshots": [],
+  "results": [],
+  "evidence_resolution": [],
+  "uncertainties": [],
+  "conflicts": [],
+  "scores": [],
+  "aggregate": {},
+  "failure_ledger": [],
+  "change_record": []
+}

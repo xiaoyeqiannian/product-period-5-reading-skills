@@ -26,4 +26,8 @@
   - 入口：[SKILL.md](./product-arena-10-760d1a0b/SKILL.md)
   - 提交说明：[SUBMISSION.md](./product-arena-10-760d1a0b/SUBMISSION.md)
 
+- [challenge-da62e8d4](./challenge-da62e8d4) —— 论文复现与方法验证（Running and Validating Numerical Methods from Research Papers）
+  - 入口：[SKILL.md](./challenge-da62e8d4/SKILL.md)
+  - 提交说明：[SUBMISSION.md](./challenge-da62e8d4/SUBMISSION.md)
+
 每个目录即该题的一次正式提交（Skill 包），与平台提交的产物内容一致。
