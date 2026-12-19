@@ -19,11 +19,15 @@ The contract supplied by the task defines the exact top-level fields. The standa
 - `failure_ledger`: one entry per missing/unreadable/inaccessible input, failed or partial execution, silent non-zero exit, or empty artifact, with observed reason and next action.
 - `change_record`: ordered record of operations that changed files or state.
 
+## Environment snapshot
+
+`env_snapshot.py` emits `schema_version: env-snapshot.v1` with a whitelisted `runtime` block (`python_version`, `python_version_info`, `platform`, `system`, `executable`, `cwd`, `seed`, `requested_packages`), optional `declared_resources` (path/size/SHA-256/parsed declarations), `resource_checks` (`satisfied: true|false|null`), and canonical `content_sha256`. `--verify <file>` recomputes the hash excluding `content_sha256` and the optional volatile `generated_at_utc`; tampering or mismatch exits 1.
+
 ## Comparison and execution records
 
 `compare_values.py` emits `reference_role` (`paper_is_reference_computed_is_candidate` by default) and warns via `reference_role_warning` if `computed` is used as the denominator. Relative/percent errors with a zero reference produce `error: 0` for equal zeros and `error: null`, `zero_reference: undefined_nonzero_difference` otherwise. `within_tolerance` compares the unrounded error with `<=`; `rounded_error` is display-only.
 
-`run_capture.py` emits a per-run record with `exit_code`, `stdout`/`stderr` paths/sizes/SHA-256/emptiness, `artifacts` existence/size/SHA-256/`empty_artifact`, `numeric_check`, `silent_execution`, and `classification` (`silent_success`, `silent_failure`, `success_missing_artifact`, `artifact_value_mismatch`, and related outcomes) plus `suggested_status`.
+`run_capture.py` emits a per-run record with `exit_code`, `timed_out`, `timeout_seconds`, `launch_error`, `stdout`/`stderr` paths/sizes/SHA-256/emptiness, `artifacts` existence/size/SHA-256/`empty_artifact`, `numeric_check`, `silent_execution`, and `classification` (`silent_success`, `silent_failure`, `success_missing_artifact`, `artifact_value_mismatch`, `timeout`, `launch_failed`, and related outcomes) plus `suggested_status`. `compare_values.py` rejects non-finite inputs with exit code 2 and emits `precision_warnings` when float conversion overflows or underflows, while `*_text` fields keep exact decimal text. `check_result.py` rejects NaN/Infinity in `result.json`, verifies `input_inventory` `size_bytes`/`sha256` against `--input`, and checks contract-declared claims coverage.
 
 ## Provenance record
 
