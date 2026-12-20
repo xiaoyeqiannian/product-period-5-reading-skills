@@ -1,1 +1,0 @@
-{"case_id":"dup","output_contract":["case_id","rows","changes","review","status"],"records":[{"record_id":"d1","source":"S","entity":"X","metric":"mass","value":1,"value":9,"unit":"mg","experiment_id":"E","sample_id":"S1","condition":"c"}]}
