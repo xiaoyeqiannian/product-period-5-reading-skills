@@ -3,7 +3,8 @@
 
 Run: python3 selftest.py
 It exercises the real CLI (including sibling task.md auto-read, UTF-8 BOM,
-contract aliasing, exact rational conversion and failure isolation).
+contract aliasing, exact rational conversion, duplicate-key audit, lone
+surrogate isolation, parent/supplement provenance and failure isolation).
 """
 import json
 import math
@@ -14,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CLEAN = ROOT / "clean.py"
+FIXTURES = ROOT / "tests" / "fixtures"
 CASES = json.loads((ROOT / "tests" / "cases.json").read_text(encoding="utf-8"))
 
 
@@ -61,8 +63,9 @@ def check_case(case):
     # every change points at an existing rule and a row, and raw is preserved
     ids = [r["id"] for r in got["rows"]]
     assert [c["id"] for c in got["changes"]] == ids, (name, "changes alignment")
-    for c in got["changes"]:
+    for idx, c in enumerate(got["changes"], 1):
         assert c["rule_id"] in got["rules"], (name, c["rule_id"])
+        assert c.get("input_row") == idx, (name, "input_row", c)
     assert all("se" not in r for r in got["rows"]), (name, "se leaked into row schema")
     return name, len(got["rows"]), len(got["relations"]), len(got["review"])
 
@@ -79,6 +82,16 @@ def check_failures_and_example():
         failed = json.loads(out.read_text(encoding="utf-8"))
         assert failed["status"] == "failed" and failed["error"], failed
         assert failed["rows"] == [] and failed["review"] == []
+        bad_contract = tmp / "bad-contract.json"
+        bad_contract.write_text((FIXTURES / "malformed-contract.json").read_text(encoding="utf-8"),
+                                encoding="utf-8")
+        out_fc = tmp / "bad-contract-out.json"
+        proc = subprocess.run([sys.executable, "-B", str(CLEAN), str(bad_contract), str(out_fc)],
+                              capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(out_fc.read_text(encoding="utf-8"))
+        assert result["status"] == "failed" and result["case_id"] == "broken", result
+        assert all(k in result for k in ("case_id", "rows", "rules", "status", "row_count")), result
         empty = tmp / "empty.json"
         empty.write_text(json.dumps({"case_id": "empty", "records": []}), encoding="utf-8")
         out2 = tmp / "empty-out.json"
@@ -87,6 +100,45 @@ def check_failures_and_example():
         assert proc.returncode == 0, proc.stderr
         result = json.loads(out2.read_text(encoding="utf-8"))
         assert result["status"] == "partial" and result["rows"] == [], result
+        surrogate = tmp / "surrogate.json"
+        surrogate.write_text((FIXTURES / "lone-surrogate.json").read_text(encoding="utf-8"),
+                             encoding="utf-8")
+        out3 = tmp / "surrogate-out.json"
+        proc = subprocess.run([sys.executable, "-B", str(CLEAN), str(surrogate), str(out3)],
+                              capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(out3.read_text(encoding="utf-8"))
+        assert result["status"] == "partial" and len(result["rows"]) == 2, result
+        assert result["review"] == ["r1"], result["review"]
+        assert "\ufffd" in result["rows"][0]["raw"]["note"], result["rows"][0]["raw"]
+        assert any("surrogate" in r for r in result["changes"][0]["reasons"]), result["changes"]
+        assert result["rows"][1]["value"] == 2.0, result["rows"][1]
+        assert not list(tmp.glob(".*.tmp")), "temporary output leak"
+        duplicate = tmp / "duplicate.json"
+        duplicate.write_text((FIXTURES / "duplicate-keys.json").read_text(encoding="utf-8"),
+                             encoding="utf-8")
+        out4 = tmp / "duplicate-out.json"
+        proc = subprocess.run([sys.executable, "-B", str(CLEAN), str(duplicate), str(out4)],
+                              capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(out4.read_text(encoding="utf-8"))
+        assert result["status"] == "partial" and result["review"] == ["d1"], result
+        assert result["rows"][0]["value"] == 9.0, result["rows"][0]
+        assert any("duplicate JSON key" in r and "value=[1, 9]" in r
+                   for r in result["changes"][0]["reasons"]), result["changes"]
+        parent = tmp / "parent-supplement.json"
+        parent.write_text((FIXTURES / "parent-supplement.json").read_text(encoding="utf-8"),
+                          encoding="utf-8")
+        out5 = tmp / "parent-supplement-out.json"
+        proc = subprocess.run([sys.executable, "-B", str(CLEAN), str(parent), str(out5)],
+                              capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(out5.read_text(encoding="utf-8"))
+        assert result["status"] == "success" and len(result["rows"]) == 2, result
+        rows = {r["id"]: r for r in result["rows"]}
+        assert rows["p1"]["parent_doi"] == "10.1234/parent", rows["p1"]
+        assert rows["s1"]["parent_doi"] == "10.1234/supp" and rows["s1"]["parent_table_id"] == "S1", rows["s1"]
+        assert result["sources"] == ["10.1234/parent", "10.1234/supp"], result["sources"]
         example = tmp / "example-out.json"
         proc = subprocess.run([sys.executable, "-B", str(CLEAN), str(ROOT / "example.json"), str(example)],
                               capture_output=True, text=True, timeout=30)

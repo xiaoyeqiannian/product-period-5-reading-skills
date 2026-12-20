@@ -49,14 +49,26 @@
     {
       "id": "a",
       "rule_id": "loading_mg/cm²",
+      "input_row": 1,
       "reasons": [
         "outside allowed range"
-      ]
+      ],
+      "source": "demo table 1",
+      "original_value": ">2",
+      "original_unit": "mg/cm²",
+      "target_unit": "g/m²",
+      "normalized_value": 20.0
     },
     {
       "id": "b",
       "rule_id": "loading_mg/cm²",
-      "reasons": []
+      "input_row": 2,
+      "reasons": [],
+      "source": "demo table 1",
+      "original_value": "≥2",
+      "original_unit": "mg/cm²",
+      "target_unit": "g/m²",
+      "normalized_value": 20.0
     }
   ],
   "relations": [],

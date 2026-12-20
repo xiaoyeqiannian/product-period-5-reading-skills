@@ -1,7 +1,7 @@
 {
-  "schema_version": "literature-cleaning-rules/4.0",
+  "schema_version": "literature-cleaning-rules/5.0",
   "skill": "literature-long-table",
-  "description": "Machine-readable registry for clean.py. Priority is top-to-bottom: first matching rule decides the row audit entry; failed rows retain raw evidence and are reviewed. clean.py merges the field_aliases below at startup; all logic remains stdlib-only and deterministic.",
+  "description": "Machine-readable registry for clean.py 5.0. Priority is top-to-bottom: first matching rule decides the row audit entry; failed rows retain raw evidence and are reviewed. clean.py merges field, metric, unit and output-contract aliases below at startup; all logic remains stdlib-only and deterministic.",
   "priority_order": [
     "R010_record_identity",
     "R020_row_shape",
@@ -17,7 +17,10 @@
     "R120_duplicate_conflict_policy",
     "R130_review_status",
     "R140_contract_mapping",
-    "R150_json_output"
+    "R150_json_output",
+    "R160_duplicate_key_audit",
+    "R170_parent_provenance",
+    "R180_field_mapping_audit"
   ],
   "rules": [
     {
@@ -175,75 +178,285 @@
       "id": "R150_json_output",
       "priority": 150,
       "name": "Deterministic JSON output",
-      "condition": "UTF-8 with BOM accepted on input; output uses ensure_ascii=False, allow_nan=False, indent=2; top-level failure emits a failed_result object instead of crashing",
-      "effect": "valid JSON always written to the requested output path; raw values remain byte/hash-safe",
+      "condition": "UTF-8 with BOM accepted on input; output uses ensure_ascii=False, allow_nan=False, indent=2; atomic temp-file replace; lone surrogates become U+FFFD; top-level case_id/caseId/case fallback.",
+      "effect": "valid UTF-8 JSON always written to the requested output path; failed writes never leave truncated output; raw values remain byte/hash-safe apart from flagged surrogate/non-finite replacement.",
       "review": [
         "error"
       ]
+    },
+    {
+      "id": "R160_duplicate_key_audit",
+      "priority": 160,
+      "name": "Detect duplicate JSON keys",
+      "condition": "object_pairs_hook preserves every duplicate key/value list at any nesting path; duplicate keys do not silently disappear",
+      "effect": "affected row enters review; all duplicate values are recorded in changes[].reasons; pairing is blocked; rows[].raw keeps last-wins JSON-equivalent object",
+      "review": [
+        "duplicate JSON key in raw"
+      ]
+    },
+    {
+      "id": "R170_parent_provenance",
+      "priority": 170,
+      "name": "Preserve parent and row provenance",
+      "condition": "top-level data objects may declare source/doi/paper_id/table_id; supplemental table objects may declare their own identifiers",
+      "effect": "missing row identifiers inherit parent values, parent_* fields preserve parent evidence on rows, DOI/paper conflicts mark review and block pairing, sources lists normalized row sources",
+      "review": [
+        "invalid or conflicting publication identifiers",
+        "parent and row source identifiers conflict"
+      ]
+    },
+    {
+      "id": "R180_field_mapping_audit",
+      "priority": 180,
+      "name": "Map fields and expose unmapped columns",
+      "condition": "union of input row keys is compared with the registered alias dictionary; derived contract fields field_mapping/unmapped_fields/input_fields are computed on demand",
+      "effect": "field_mapping maps each input key to a logical field or null; unmapped_fields lists unknown columns without dropping raw data; changes carry input_row/source/original/normalized trace fields",
+      "review": []
     }
   ],
   "field_aliases": {
     "record_id": [
+      "record_id",
+      "id",
+      "recordid",
+      "row_id",
+      "编号",
+      "记录编号",
+      "记录号",
+      "行号",
       "record_no",
       "record_key",
-      "uid",
-      "记录号"
+      "uid"
     ],
     "source": [
+      "source",
+      "paper",
+      "来源",
+      "文献",
+      "论文",
       "source_label",
       "publication",
       "reference",
-      "ref"
+      "ref",
+      "出处",
+      "来源文献"
+    ],
+    "doi": [
+      "doi",
+      "DOI",
+      "Doi",
+      "doi_url",
+      "DOI_URL",
+      "文献DOI",
+      "论文DOI",
+      "DOI号",
+      "doi_id"
+    ],
+    "paper_id": [
+      "paper_id",
+      "paper_no",
+      "paper_number",
+      "paper_code",
+      "文献编号",
+      "论文编号",
+      "文献ID",
+      "论文ID"
     ],
     "entity": [
+      "entity",
+      "analyte",
+      "compound",
+      "substance",
+      "sample",
+      "species",
+      "material",
+      "chemical",
+      "element",
+      "实体",
+      "物质",
+      "化合物",
+      "分析物",
       "entity_name",
       "analyte_name",
       "chemical_name",
-      "material_name"
+      "material_name",
+      "物质名称",
+      "化合物名称",
+      "成分"
     ],
     "metric": [
+      "metric",
+      "property",
+      "indicator",
+      "quantity",
+      "measurement_type",
+      "指标",
+      "属性",
       "property_name",
       "parameter",
-      "measure"
+      "measure",
+      "指标名称",
+      "测定指标"
     ],
     "experiment_id": [
+      "experiment_id",
+      "experiment",
+      "exp_id",
       "experiment_code",
-      "experiment_no"
+      "experiment_no",
+      "exp_no",
+      "实验编号",
+      "实验",
+      "实验号"
     ],
     "sample_id": [
+      "sample_id",
+      "sample_no",
+      "sample_number",
+      "sample_code",
       "specimen_id",
-      "specimen_no"
+      "specimen_no",
+      "sample_name",
+      "样品编号",
+      "样品",
+      "样本",
+      "样本编号",
+      "样品号"
     ],
     "condition": [
+      "condition",
+      "conditions",
+      "treatment",
+      "environment",
       "condition_name",
-      "environment_condition"
+      "environment_condition",
+      "条件",
+      "处理",
+      "环境",
+      "实验条件",
+      "环境条件",
+      "处理条件"
     ],
     "sd": [
+      "sd",
+      "std",
+      "stdev",
+      "std_dev",
+      "stddev",
+      "sdev",
       "sd_value",
-      "stddev"
+      "std-dev",
+      "s.d.",
+      "standard_deviation",
+      "standard deviation",
+      "标准差",
+      "标准偏差"
     ],
     "se": [
+      "se",
+      "sem",
+      "standard_error",
       "se_value",
-      "standard_error_value"
+      "standard_error_value",
+      "standard error",
+      "标准误",
+      "标准误差"
     ],
-    "unit": [
-      "unit_name",
-      "unit_label",
-      "units_label"
+    "statistic": [
+      "statistic",
+      "stat",
+      "stat_type",
+      "statistical_type",
+      "统计量",
+      "统计类型",
+      "统计"
     ],
-    "value": [
-      "measured_value",
-      "measurement_value",
-      "numerical_value",
-      "测定值"
+    "n": [
+      "n",
+      "sample_size",
+      "n_samples",
+      "num_samples",
+      "样本量",
+      "样本数",
+      "样本数量"
+    ],
+    "replicate": [
+      "replicate",
+      "replicate_id",
+      "replicate_no",
+      "rep",
+      "重复",
+      "重复编号",
+      "重复次数"
+    ],
+    "timepoint": [
+      "timepoint",
+      "time_point",
+      "time",
+      "时间点",
+      "时间",
+      "采样时间",
+      "时点"
+    ],
+    "ci_level": [
+      "ci_level",
+      "confidence_level",
+      "ci",
+      "置信水平",
+      "置信度"
+    ],
+    "source_id": [
+      "source_id",
+      "source_no",
+      "publication_id"
     ],
     "table_id": [
+      "table_id",
+      "table",
+      "table_no",
       "table_name",
-      "table_label"
+      "table_label",
+      "表号",
+      "表编号",
+      "表格"
+    ],
+    "unit": [
+      "unit",
+      "units",
+      "uom",
+      "unit_of_measure",
+      "unit_name",
+      "unit_label",
+      "units_label",
+      "单位",
+      "量纲",
+      "单位名称"
+    ],
+    "value": [
+      "value",
+      "val",
+      "result",
+      "reading",
+      "measured_value",
+      "amount",
+      "measurement_value",
+      "numerical_value",
+      "读数",
+      "数值",
+      "测量值",
+      "测定值",
+      "测量读数",
+      "数据值"
     ]
   },
   "unit_aliases": {
-    "dag": "g"
+    "dag": "g",
+    "wt%": "%",
+    "wt.%": "%",
+    "重量%": "%",
+    "质量%": "%",
+    "vol%": "%",
+    "体积%": "%"
   },
   "unit_families": {
     "concentration": {
@@ -435,7 +648,11 @@
       "audit",
       "audit_log",
       "change_records",
-      "modifications"
+      "modifications",
+      "provenance",
+      "traceability",
+      "evidence",
+      "证据"
     ],
     "review": [
       "review",
@@ -467,12 +684,63 @@
       "summary",
       "report",
       "overview"
+    ],
+    "field_mapping": [
+      "field_mapping",
+      "column_mapping",
+      "mapping",
+      "field_map",
+      "field_dictionary",
+      "字段映射"
+    ],
+    "unmapped_fields": [
+      "unmapped_fields",
+      "unmapped",
+      "extra_fields",
+      "unknown_fields",
+      "未映射字段"
+    ],
+    "input_fields": [
+      "input_fields",
+      "input_columns",
+      "source_fields",
+      "输入字段"
     ]
   },
   "maintenance": {
-    "selftest": "python3 selftest.py",
-    "extend_units": "Add a base unit to UNIT_BASES in clean.py or an extra_units entry here with dim/factor/prefixable; rerun selftest.py",
-    "extend_fields": "Add canonical->alias list under field_aliases here (merged at startup) and cover it in tests/cases.json",
-    "golden_rule": "Do not change local fixed-case rows unless measurement comparison shows no regression; official score is only from playground submit receipt and final score"
+    "selftest": "python3 selftest.py (uses tests/cases.json plus raw surrogate/duplicate-key fixtures and example-output parity)",
+    "extend_units": "Add (dim, factor, prefixable) to UNIT_BASES or an extra_units entry in rules.json; keep formulas exact.",
+    "extend_fields": "Add aliases to FIELD_ALIASES in clean.py and sync rules.json field_aliases.",
+    "extend_contract_aliases": "Add aliases under output_contract_aliases; clean.py merges them into normalized contract matching.",
+    "golden_rule": "Rows.raw must stay JSON-equal to the input row; every change.rule_id must exist in rules; every output value must trace via changes.input_row/source to the original row."
+  },
+  "metric_aliases": {
+    "concentration": "concentration",
+    "mass_concentration": "concentration",
+    "质量浓度": "concentration",
+    "浓度": "concentration",
+    "concentration_value": "concentration",
+    "loading": "loading",
+    "areal_loading": "loading",
+    "surface_loading": "loading",
+    "areal_density": "loading",
+    "surface_density": "loading",
+    "面载量": "loading",
+    "面密度": "loading",
+    "表面载量": "loading",
+    "面负载": "loading",
+    "temperature": "temperature",
+    "temp": "temperature",
+    "温度": "temperature",
+    "delta_temperature": "delta_temperature",
+    "dt": "delta_temperature",
+    "temp_diff": "delta_temperature",
+    "δt": "delta_temperature",
+    "ΔT": "delta_temperature",
+    "ΔTemperature": "delta_temperature",
+    "temperature_difference": "delta_temperature",
+    "temperature difference": "delta_temperature",
+    "温差": "delta_temperature",
+    "温度差": "delta_temperature"
   }
 }

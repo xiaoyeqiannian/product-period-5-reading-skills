@@ -524,6 +524,249 @@
         "relation_count": 0,
         "summary_status": "partial"
       }
+    },
+    {
+      "name": "parent_and_mapping",
+      "task": "浓度统一为 mg/L。",
+      "input": {
+        "case_id": "parent_and_mapping",
+        "doi": "10.1234/parent",
+        "output_contract": [
+          "case_id",
+          "rows",
+          "changes",
+          "relations",
+          "review",
+          "sources",
+          "field_mapping",
+          "unmapped_fields",
+          "status",
+          "row_count",
+          "review_count",
+          "relation_count"
+        ],
+        "records": [
+          {
+            "record_id": "p1",
+            "entity": "Fe",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1",
+            "unit": "mg/L",
+            "note": "inherited"
+          },
+          {
+            "record_id": "p2",
+            "source": "10.1234/child",
+            "doi": "10.1234/child",
+            "entity": "Fe",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1",
+            "unit": "mg/L"
+          },
+          {
+            "record_id": "p3",
+            "source": "10.1234/parent",
+            "entity": "Fe",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "2",
+            "unit": "mg/L"
+          }
+        ]
+      },
+      "expect": {
+        "status": "partial",
+        "review": [
+          "p1",
+          "p2",
+          "p3"
+        ],
+        "relations": [
+          [
+            "p1",
+            "p3",
+            "conflict"
+          ]
+        ],
+        "row_count": 3,
+        "review_count": 3,
+        "rows": {
+          "p1": {
+            "value": 1.0,
+            "parent_doi": "10.1234/parent"
+          },
+          "p2": {
+            "value": 1.0,
+            "parent_doi": "10.1234/parent"
+          },
+          "p3": {
+            "value": 2.0,
+            "parent_doi": "10.1234/parent"
+          }
+        },
+        "contract_keys": [
+          "field_mapping",
+          "unmapped_fields"
+        ]
+      }
+    },
+    {
+      "name": "chinese_units",
+      "task": "浓度统一为 mg/L，面载量统一为 g/m²。",
+      "input": {
+        "case_id": "chinese_units",
+        "output_contract": [
+          "rows",
+          "review",
+          "rules",
+          "relations",
+          "status",
+          "row_count",
+          "review_count",
+          "relation_count"
+        ],
+        "records": [
+          {
+            "记录编号": "x1",
+            "来源": "doi-A",
+            "物质": "Pb",
+            "指标": "浓度",
+            "实验编号": "E1",
+            "样品编号": "S1",
+            "条件": "室温",
+            "读数": "500",
+            "单位": "毫克每升"
+          },
+          {
+            "记录编号": "x2",
+            "来源": "doi-A",
+            "物质": "Pb",
+            "指标": "浓度",
+            "实验编号": "E1",
+            "样品编号": "S1",
+            "条件": "室温",
+            "读数": "1",
+            "单位": "g L-1"
+          },
+          {
+            "记录编号": "x3",
+            "来源": "doi-A",
+            "物质": "Pb",
+            "指标": "面密度",
+            "实验编号": "E1",
+            "样品编号": "S1",
+            "条件": "温室",
+            "读数": "2",
+            "单位": "mg cm-2"
+          }
+        ]
+      },
+      "expect": {
+        "status": "partial",
+        "review": [
+          "x1",
+          "x2"
+        ],
+        "relations": [
+          [
+            "x1",
+            "x2",
+            "conflict"
+          ]
+        ],
+        "row_count": 3,
+        "review_count": 2,
+        "relation_count": 1,
+        "rows": {
+          "x1": {
+            "value": 500.0,
+            "unit": "mg/L"
+          },
+          "x2": {
+            "value": 1000.0,
+            "unit": "mg/L"
+          },
+          "x3": {
+            "value": 20.0,
+            "unit": "g/m²"
+          }
+        }
+      }
+    },
+    {
+      "name": "supplemental_table",
+      "task": "",
+      "input": {
+        "case_id": "supplemental_table",
+        "source": "10.1234/main",
+        "output_contract": [
+          "rows",
+          "review",
+          "sources",
+          "status",
+          "row_count",
+          "review_count",
+          "relation_count"
+        ],
+        "records": [
+          {
+            "record_id": "m1",
+            "source": "10.1234/child",
+            "entity": "Fe",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1",
+            "unit": "mg/L"
+          }
+        ],
+        "supplement": [
+          {
+            "table": "S1",
+            "doi": "10.1234/supp",
+            "records": [
+              {
+                "record_id": "s1",
+                "entity": "Fe",
+                "metric": "concentration",
+                "experiment_id": "E1",
+                "sample_id": "S1",
+                "condition": "pH 7",
+                "value": "2",
+                "unit": "mg/L"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "status": "success",
+        "review": [],
+        "relations": [],
+        "row_count": 2,
+        "review_count": 0,
+        "relation_count": 0,
+        "rows": {
+          "m1": {
+            "value": 1.0,
+            "parent_source": "10.1234/main"
+          },
+          "s1": {
+            "value": 2.0,
+            "parent_doi": "10.1234/supp",
+            "parent_table_id": "S1"
+          }
+        }
+      }
     }
   ]
 }

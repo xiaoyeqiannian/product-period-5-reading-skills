@@ -1,4 +1,4 @@
-import json, re, sys, math, unicodedata
+import json, re, sys, math, unicodedata, os
 from fractions import Fraction as Q
 from pathlib import Path
 from collections import Counter, defaultdict
@@ -6,24 +6,26 @@ from collections import Counter, defaultdict
 num = r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?'
 
 FIELD_ALIASES = {
-    'record_id': ('record_id','id','recordid','row_id','编号','记录编号'),
-    'source': ('source','paper','来源','文献','论文'),
-    'entity': ('entity','analyte','compound','substance','sample','species','material','chemical','element','实体','物质','化合物','分析物'),
-    'metric': ('metric','property','indicator','quantity','measurement_type','指标','属性'),
-    'experiment_id': ('experiment_id','experiment','exp_id','实验编号'),
-    'sample_id': ('sample_id','sample_no','sample_number','sample_code','样品编号'),
-    'condition': ('condition','conditions','treatment','environment','条件','处理','环境'),
-    'sd': ('sd','std','stdev','std_dev','standard_deviation','标准差'),
-    'se': ('se','sem','standard_error','标准误'),
-    'statistic': ('statistic','统计量'),
-    'n': ('n','sample_size','样本量'),
-    'replicate': ('replicate','重复'),
-    'timepoint': ('timepoint','时间点'),
-    'ci_level': ('ci_level','置信水平'),
-    'source_id': ('source_id','source_no'),
-    'table_id': ('table_id','table','table_no','表号'),
-    'unit': ('unit','units','uom','unit_of_measure','单位','量纲'),
-    'value': ('value','val','result','reading','measured_value','amount','读数','数值','测量值'),
+    'record_id': ('record_id','id','recordid','row_id','编号','记录编号','记录号','行号','record_no','record_key','uid'),
+    'source': ('source','paper','来源','文献','论文','source_label','publication','reference','ref','出处','来源文献'),
+    'doi': ('doi','DOI','Doi','doi_url','DOI_URL','文献DOI','论文DOI','DOI号','doi_id'),
+    'paper_id': ('paper_id','paper_no','paper_number','paper_code','文献编号','论文编号','文献ID','论文ID'),
+    'entity': ('entity','analyte','compound','substance','sample','species','material','chemical','element','实体','物质','化合物','分析物','entity_name','analyte_name','chemical_name','material_name','物质名称','化合物名称','成分'),
+    'metric': ('metric','property','indicator','quantity','measurement_type','指标','属性','property_name','parameter','measure','指标名称','测定指标'),
+    'experiment_id': ('experiment_id','experiment','exp_id','experiment_code','experiment_no','exp_no','实验编号','实验','实验号'),
+    'sample_id': ('sample_id','sample_no','sample_number','sample_code','specimen_id','specimen_no','sample_name','样品编号','样品','样本','样本编号','样品号'),
+    'condition': ('condition','conditions','treatment','environment','condition_name','environment_condition','条件','处理','环境','实验条件','环境条件','处理条件'),
+    'sd': ('sd','std','stdev','std_dev','stddev','sdev','sd_value','std-dev','s.d.','standard_deviation','standard deviation','标准差','标准偏差'),
+    'se': ('se','sem','standard_error','se_value','standard_error_value','standard error','标准误','标准误差'),
+    'statistic': ('statistic','stat','stat_type','statistical_type','统计量','统计类型','统计'),
+    'n': ('n','sample_size','n_samples','num_samples','样本量','样本数','样本数量'),
+    'replicate': ('replicate','replicate_id','replicate_no','rep','重复','重复编号','重复次数'),
+    'timepoint': ('timepoint','time_point','time','时间点','时间','采样时间','时点'),
+    'ci_level': ('ci_level','confidence_level','ci','置信水平','置信度'),
+    'source_id': ('source_id','source_no','publication_id'),
+    'table_id': ('table_id','table','table_no','table_name','table_label','表号','表编号','表格'),
+    'unit': ('unit','units','uom','unit_of_measure','unit_name','unit_label','units_label','单位','量纲','单位名称'),
+    'value': ('value','val','result','reading','measured_value','amount','measurement_value','numerical_value','读数','数值','测量值','测定值','测量读数','数据值'),
 }
 
 # Exact conversion factors relative to (g, m, s, mol, K); length exponents are
@@ -103,13 +105,16 @@ TEMP_UNITS = {
 TEMP_LOOKUP = dict(TEMP_UNITS)
 
 METRIC_ALIASES = {
-    'concentration': 'concentration', 'mass_concentration': 'concentration', '浓度': 'concentration',
+    'concentration': 'concentration', 'mass_concentration': 'concentration', '质量浓度': 'concentration',
+    '浓度': 'concentration', 'concentration_value': 'concentration',
     'loading': 'loading', 'areal_loading': 'loading', 'surface_loading': 'loading',
-    '面载量': 'loading', '面密度': 'loading',
+    'areal_density': 'loading', 'surface_density': 'loading',
+    '面载量': 'loading', '面密度': 'loading', '表面载量': 'loading', '面负载': 'loading',
     'temperature': 'temperature', 'temp': 'temperature', '温度': 'temperature',
-    'delta_temperature': 'delta_temperature', 'dt': 'delta_temperature',
+    'delta_temperature': 'delta_temperature', 'dt': 'delta_temperature', 'temp_diff': 'delta_temperature',
     'δt': 'delta_temperature', 'ΔT': 'delta_temperature', 'ΔTemperature': 'delta_temperature',
-    'temperature_difference': 'delta_temperature', '温差': 'delta_temperature',
+    'temperature_difference': 'delta_temperature', 'temperature difference': 'delta_temperature',
+    '温差': 'delta_temperature', '温度差': 'delta_temperature',
 }
 DEFAULT_TARGETS = {
     'concentration': 'mg/L', 'loading': 'g/m²', 'temperature': 'K', 'delta_temperature': 'K',
@@ -125,6 +130,7 @@ _SUP_RE = re.compile(r'[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+')
 
 # Optional rule registry extension (rules.json).  The script remains self-contained
 # if the file is absent or edited by a user.
+_CONTRACT_ALIAS_EXTRA = {}
 try:
     _rules_path = Path(__file__).with_name('rules.json')
     if _rules_path.is_file():
@@ -136,6 +142,14 @@ try:
                     if isinstance(_a, str) and _a not in _merged:
                         _merged.append(_a)
                 FIELD_ALIASES[_field] = tuple(_merged)
+        for _alias, _target in (_cfg.get('metric_aliases') or {}).items():
+            if isinstance(_alias, str) and isinstance(_target, str) and _target:
+                METRIC_ALIASES.setdefault(_alias, _target)
+        for _canon, _aliases in (_cfg.get('output_contract_aliases') or {}).items():
+            if isinstance(_canon, str) and isinstance(_aliases, list):
+                for _a in _aliases:
+                    if isinstance(_a, str):
+                        _CONTRACT_ALIAS_EXTRA[re.sub(r'[^a-z0-9]+', '', _a.lower())] = _canon
         for _alias, _target in (_cfg.get('unit_aliases') or {}).items():
             if isinstance(_alias, str) and isinstance(_target, str) and _target in UNIT_BASES:
                 UNIT_BASES[_alias] = UNIT_BASES[_target]
@@ -282,11 +296,34 @@ CN_UNIT_ALIASES = {
     '微克/平方厘米': 'μg/cm²', '开尔文': 'K', '摄氏度': '°C', '华氏度': '°F',
     '千帕': 'kPa', '兆帕': 'MPa', '帕斯卡': 'Pa', '焦耳': 'J', '千焦': 'kJ',
     '摩尔/升': 'mol/L', '毫摩尔/升': 'mmol/L', '毫升': 'mL', '升': 'L',
+    'wt%': '%', 'wt.%': '%', '重量%': '%', '质量%': '%', 'vol%': '%', '体积%': '%',
 }
+_CN_UNIT_WORDS = (
+    ('毫摩尔', 'mmol'), ('微摩尔', 'μmol'), ('摩尔', 'mol'),
+    ('毫克', 'mg'), ('微克', 'μg'), ('纳克', 'ng'), ('皮克', 'pg'), ('千克', 'kg'), ('公斤', 'kg'), ('克', 'g'),
+    ('毫升', 'mL'), ('微升', 'μL'), ('升', 'L'), ('公升', 'L'),
+    ('平方厘米', 'cm²'), ('平方毫米', 'mm²'), ('平方米', 'm²'),
+    ('立方米', 'm³'), ('立方厘米', 'cm³'),
+    ('厘米', 'cm'), ('毫米', 'mm'), ('米', 'm'),
+    ('小时', 'h'), ('分钟', 'min'), ('秒', 's'), ('天', 'd'),
+    ('开尔文', 'K'), ('摄氏度', '°C'), ('华氏度', '°F'),
+    ('千焦', 'kJ'), ('焦耳', 'J'), ('兆帕', 'MPa'), ('千帕', 'kPa'), ('帕斯卡', 'Pa'),
+)
+
+def _translate_cn_unit(text):
+    s = str(text).strip().replace('µ', 'μ')
+    if not any('\u4e00' <= ch <= '\u9fff' for ch in s):
+        return CN_UNIT_ALIASES.get(s, s)
+    if s in CN_UNIT_ALIASES:
+        return CN_UNIT_ALIASES[s]
+    t = s.replace('每', '/').replace('／', '/').replace('（', '(').replace('）', ')')
+    for cn, sym in _CN_UNIT_WORDS:
+        t = t.replace(cn, sym)
+    t = re.sub(r'\s+', ' ', t).strip()
+    return CN_UNIT_ALIASES.get(t, t)
 
 def _canonical_unit_text(text):
-    s = str(text).strip().replace('µ', 'μ')
-    return CN_UNIT_ALIASES.get(s, s)
+    return _translate_cn_unit(text)
 
 def _unit_signature(sym):
     sym = _canonical_unit_text(sym)
@@ -460,13 +497,90 @@ def strictly_before(left, right):
     upper = high if high is not None else value
     return upper < lower or (upper == lower and (op == '<' or other == '>'))
 
+def _is_surrogate(ch):
+    return 0xD800 <= ord(ch) <= 0xDFFF
+
+def _sanitize_text(value):
+    """Replace lone Unicode surrogates so UTF-8 JSON writing never crashes."""
+    if isinstance(value, str):
+        if any(_is_surrogate(ch) for ch in value):
+            return ''.join('\ufffd' if _is_surrogate(ch) else ch for ch in value)
+        return value
+    if isinstance(value, list):
+        return [_sanitize_text(x) for x in value]
+    if isinstance(value, tuple):
+        return [_sanitize_text(x) for x in value]
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            out[_sanitize_text(k) if isinstance(k, str) else k] = _sanitize_text(v)
+        return out
+    return value
+
+class _DupDict(dict):
+    """dict that remembers duplicate keys seen while decoding one JSON object."""
+    def __init__(self, pairs=()):
+        super().__init__()
+        self.dup_pairs = []
+        for key, value in pairs:
+            if key in self:
+                existing = None
+                for item in self.dup_pairs:
+                    if item[0] == key:
+                        existing = item
+                        break
+                if existing is None:
+                    existing = (key, [self[key]])
+                    self.dup_pairs.append(existing)
+                existing[1].append(value)
+            self[key] = value
+
+def _pairs_hook(pairs):
+    return _DupDict(pairs)
+
+def _contains_surrogate(value):
+    if isinstance(value, str):
+        return any(_is_surrogate(ch) for ch in value)
+    if isinstance(value, list):
+        return any(_contains_surrogate(x) for x in value)
+    if isinstance(value, dict):
+        return any((_contains_surrogate(k) if isinstance(k, str) else False) or _contains_surrogate(v)
+                   for k, v in value.items())
+    return False
+
+def _short_repr(value):
+    try:
+        text = json.dumps(_sanitize_text(value), ensure_ascii=False, sort_keys=True)
+    except Exception:
+        text = str(value)
+    return text if len(text) <= 80 else text[:77] + '...'
+
+def _collect_duplicate_keys(value, prefix=''):
+    found = []
+    if isinstance(value, _DupDict):
+        for key, values in value.dup_pairs:
+            path = (prefix + '.' + str(key)) if prefix else str(key)
+            found.append(path + '=' + _short_repr(values))
+    if isinstance(value, dict):
+        for key, item in value.items():
+            path = (prefix + '.' + str(key)) if prefix else str(key)
+            found.extend(_collect_duplicate_keys(item, path))
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            found.extend(_collect_duplicate_keys(item, prefix + '[' + str(idx) + ']'))
+    return found
+
 def _json_safe(value):
-    """Replace non-finite floats inside raw evidence so output is valid JSON."""
+    """Replace non-finite floats and lone surrogates inside raw evidence."""
     if isinstance(value, float):
         if math.isnan(value):
             return 'NaN', True
         if math.isinf(value):
             return ('Infinity' if value > 0 else '-Infinity'), True
+        return value, False
+    if isinstance(value, str):
+        if any(_is_surrogate(ch) for ch in value):
+            return _sanitize_text(value), True
         return value, False
     if isinstance(value, list):
         changed = False
@@ -480,8 +594,11 @@ def _json_safe(value):
         changed = False
         out = {}
         for k, item in value.items():
+            nk = _sanitize_text(k) if isinstance(k, str) else k
+            if isinstance(k, str) and nk != k:
+                changed = True
             v, c = _json_safe(item)
-            out[k] = v
+            out[nk] = v
             changed = changed or c
         return out, changed
     return value, False
@@ -490,19 +607,95 @@ _ND_TOKENS = {'nd', 'n.d.', 'n.d', 'not detected', 'not detectable', 'not measur
 _MISSING_TOKENS = {'', '—', '–', '-', '--', 'na', 'n/a', 'none', 'null', 'nil', 'missing',
                    'unknown', 'not reported', 'nr', 'not available', 'not specified', 'unspecified', '?'}
 
+_PARENT_SOURCE_KEYS = ('source','paper','publication','reference','ref','来源','文献','论文')
+_PARENT_DOI_KEYS = ('doi','DOI','Doi','doi_url','DOI_URL','文献DOI','论文DOI','DOI号')
+_PARENT_PAPER_KEYS = ('paper_id','paper_no','paper_number','paper_code','paper','文献编号','论文编号','文献ID','论文ID')
+_PARENT_TABLE_KEYS = ('table_id','table','table_no','table_name','表号','表编号')
+_RECORD_KEYS = ('records','rows','items','measurements','records_list')
+
+def _collect_parent_meta(obj, include_table=True):
+    meta = {}
+    if isinstance(obj, dict):
+        keys = _PARENT_SOURCE_KEYS + _PARENT_DOI_KEYS + _PARENT_PAPER_KEYS
+        if include_table:
+            keys += ('source_id','publication_id') + _PARENT_TABLE_KEYS
+        for key in keys:
+            if key in obj and _present(obj[key]):
+                meta[key] = obj[key]
+    return meta
+
+def _first_meta(meta, keys):
+    for key in keys:
+        if key in meta and _present(meta.get(key)):
+            return meta[key]
+    return None
+
+def _extract_records(data):
+    issues = []
+    records, row_parents = [], []
+    primary_key = None
+    for key in _RECORD_KEYS:
+        if isinstance(data.get(key), list):
+            primary_key = key
+            break
+    if primary_key is not None:
+        meta = _collect_parent_meta(data)
+        for rec in data[primary_key]:
+            records.append(rec)
+            row_parents.append(meta)
+    elif isinstance(data.get('data'), list):
+        meta = _collect_parent_meta(data)
+        for rec in data['data']:
+            records.append(rec)
+            row_parents.append(meta)
+    else:
+        if 'records' in data:
+            issues.append('records container is not a list')
+        elif not any(k in data for k in _RECORD_KEYS + ('data',)):
+            issues.append('records container missing')
+    for key in ('supplement','supplementary','supplemental','supplement_tables','tables','sheets',
+                'additional_records','extra_records','appendix','appendices','data'):
+        if key == primary_key:
+            continue
+        val = data.get(key)
+        if not isinstance(val, list) or not val:
+            continue
+        table_objs = [it for it in val if isinstance(it, dict) and
+                      any(isinstance(it.get(k), list) for k in _RECORD_KEYS)]
+        if table_objs:
+            for ti, table in enumerate(val, 1):
+                if not isinstance(table, dict):
+                    continue
+                sub = None
+                for k in _RECORD_KEYS:
+                    if isinstance(table.get(k), list):
+                        sub = table[k]
+                        break
+                if sub is None:
+                    continue
+                meta = dict(_collect_parent_meta(data))
+                meta.update(_collect_parent_meta(table))
+                if _first_meta(meta, _PARENT_TABLE_KEYS) is None:
+                    label = table.get('name') or table.get('id') or f'{key}:{ti}'
+                    meta['table_id'] = label
+                for rec in sub:
+                    records.append(rec)
+                    row_parents.append(meta)
+        elif all(isinstance(it, dict) for it in val):
+            meta = dict(_collect_parent_meta(data))
+            if _first_meta(meta, _PARENT_TABLE_KEYS) is None:
+                meta['table_id'] = key
+            for rec in val:
+                records.append(rec)
+                row_parents.append(meta)
+    return records, row_parents, issues
+
 def clean(data, task_text=''):
     if isinstance(data, list):
         data = {'records': data}
     if not isinstance(data, dict):
         data = {'records': []}
-    if not isinstance(data.get('records'), list):
-        replacement = None
-        for key in ('rows', 'items', 'measurements', 'data', 'records_list'):
-            if isinstance(data.get(key), list):
-                replacement = data[key]
-                break
-        data = dict(data, records=replacement or [])
-    records = data['records']
+    records, row_parents, input_issues = _extract_records(data)
     task = data.get('task', '') if isinstance(data.get('task', ''), str) else ''
     if task_text:
         task = (task + '\n' + task_text).strip()
@@ -557,6 +750,8 @@ def clean(data, task_text=''):
     reserved = Counter(v for v in ids if type(v) is int or isinstance(v, str) and v.strip())
     for i, raw in enumerate(records, 1):
         r = raw if isinstance(raw, dict) else {}
+        raw_dups = _collect_duplicate_keys(raw)
+        raw_surrogate = _contains_surrogate(raw)
         safe_raw, raw_changed = _json_safe(raw)
         rid = ids[i - 1]
         replaced = type(rid) not in (str, int) or reserved[rid] != 1
@@ -564,18 +759,57 @@ def clean(data, task_text=''):
             rid = f'@{i}'
             while rid in reserved:
                 rid += '_'
-        source_value, _, source_conflict = pick(r, 'source')
-        if source_value is None:
-            source_value = r.get('doi')
+        pmeta = row_parents[i - 1] if i - 1 < len(row_parents) else {}
+        p_source_raw = _first_meta(pmeta, _PARENT_SOURCE_KEYS)
+        p_doi_raw = _first_meta(pmeta, _PARENT_DOI_KEYS)
+        p_paper_raw = _first_meta(pmeta, _PARENT_PAPER_KEYS)
+        p_table_raw = _first_meta(pmeta, _PARENT_TABLE_KEYS)
+        parent_bad = any(v is not None and (isinstance(v, (bool, dict, list)) or type(v) not in (str, int) or not str(v).strip())
+                         for v in (p_source_raw, p_doi_raw, p_paper_raw, p_table_raw))
+        row_source_raw, _, source_conflict = pick(r, 'source')
+        doi_value, _, doi_alias_conflict = pick(r, 'doi')
+        paper_value, _, paper_conflict = pick(r, 'paper_id')
+        if paper_value is None:
+            paper_value = r.get('paper')
+        if row_source_raw is not None:
+            source_value = row_source_raw
+        elif _present(doi_value):
+            source_value = doi_value
+        elif p_doi_raw is not None:
+            source_value = p_doi_raw
+        elif paper_value is not None:
+            source_value = paper_value
+        elif p_source_raw is not None:
+            source_value = p_source_raw
+        else:
+            source_value = p_paper_raw
         source = normalize_source(source_value)
-        doi = normalize_source(r.get('doi'))
-        paper = r.get('paper_id')
-        if paper is None:
-            paper = r.get('paper')
-        bad_source = source_conflict or any(isinstance(r.get(k), (bool, dict, list))
-                         for k in ('source', 'paper', 'doi', 'paper_id', 'source_id', 'table_id'))
+        row_doi = normalize_source(doi_value) if _present(doi_value) else ''
+        parent_doi = normalize_source(p_doi_raw) if p_doi_raw is not None else ''
+        doi = row_doi or parent_doi
+        paper = paper_value if _present(paper_value) else p_paper_raw
+        if paper is not None and (type(paper) not in (str, int) or not str(paper).strip()):
+            paper = None
+            parent_bad = True
+        parent_conflict = False
+        if parent_doi and row_doi and parent_doi != row_doi:
+            parent_conflict = True
+        if _present(row_source_raw) and re.match(r'^10\.\d+/', normalize_source(row_source_raw)):
+            row_src_doi = normalize_source(row_source_raw)
+            if parent_doi and row_src_doi != parent_doi:
+                parent_conflict = True
+        if p_paper_raw is not None and paper is not None and str(p_paper_raw) != str(paper):
+            parent_conflict = True
+        bad_source = (source_conflict or doi_alias_conflict or paper_conflict or parent_bad or parent_conflict
+                      or any(isinstance(r.get(k), (bool, dict, list)) for k in
+                             set(FIELD_ALIASES['source'] + FIELD_ALIASES['doi'] + FIELD_ALIASES['paper_id']
+                                 + FIELD_ALIASES['source_id'] + FIELD_ALIASES['table_id'])))
+        if not source and not doi:
+            bad_source = True
         source_id, _, source_id_conflict = pick(r, 'source_id')
         table_id, _, table_id_conflict = pick(r, 'table_id')
+        if table_id is None and p_table_raw is not None:
+            table_id = p_table_raw
         context = [source_id, table_id]
         if source_id_conflict or table_id_conflict:
             bad_source = True
@@ -609,6 +843,14 @@ def clean(data, task_text=''):
         if isinstance(unit_raw, (dict, list, bool)):
             unit_raw = None
         x = dict(id=rid, raw=safe_raw, entity=entity, metric=metric, unit=unit_raw, op='unknown', value=None, high=None, sd=None)
+        if type(p_doi_raw) in (str, int):
+            x['parent_doi'] = p_doi_raw
+        if type(p_source_raw) in (str, int):
+            x['parent_source'] = p_source_raw
+        if type(p_paper_raw) in (str, int):
+            x['parent_paper_id'] = p_paper_raw
+        if type(p_table_raw) in (str, int):
+            x['parent_table_id'] = p_table_raw
         rows.append(x)
         reason = ['invalid entity or metric'] if invalid_identity else []
         if ambiguous:
@@ -616,14 +858,22 @@ def clean(data, task_text=''):
             reason.append('conflicting entity aliases')
         if bad_source:
             reason.append('invalid or conflicting publication identifiers')
-        if raw_changed:
+        if parent_conflict:
+            reason.append('parent and row source identifiers conflict')
+        if raw_surrogate:
+            reason.append('invalid Unicode surrogate in raw')
+        elif raw_changed:
             reason.append('non-finite numeric value in raw')
+        if raw_dups:
+            reason.append('duplicate JSON key in raw: ' + '; '.join(raw_dups))
         if replaced:
             reason.append('missing, invalid or repeated record_id')
             x['input_row'] = i
         if id_conflicts[i - 1]:
             reason.append('conflicting record_id aliases')
             review.add(rid)
+        orig_val_text = None
+        display_u = None
         try:
             if not isinstance(raw, dict):
                 raise ValueError('invalid row')
@@ -636,8 +886,7 @@ def clean(data, task_text=''):
             x['metric'] = metric
             x['unit'] = target_unit
             display_u = _display_unit(unit_raw) if unit_raw is not None else ''
-            if display_u in CN_UNIT_ALIASES:
-                display_u = CN_UNIT_ALIASES[display_u]
+            display_u = _translate_cn_unit(display_u)
             rule = metric + '_' + (display_u or 'unitless')
             if target_unit is None:
                 rules[rule] = f'{metric}: unitless value preserved; no conversion or imputation.'
@@ -649,6 +898,8 @@ def clean(data, task_text=''):
             for key in FIELD_ALIASES['value']:
                 if key in r and _present(r[key]):
                     vals.append(str(r[key]).strip())
+            if vals:
+                orig_val_text = vals[0] if len(set(vals)) == 1 else ' | '.join(dict.fromkeys(vals))
             if len(set(vals)) > 1:
                 raise ValueError('conflicting values')
             s = (vals[0] if vals else '').replace('−', '-')
@@ -734,7 +985,9 @@ def clean(data, task_text=''):
                 reason.append('unresolved context: ' + ', '.join(invalid_context))
             if sd_conflict or se_conflict:
                 reason.append('conflicting dispersion aliases')
-            if not invalid_context and not bad_source and not invalid_identity and not (sd_conflict or se_conflict) and all(v is not None and str(v).strip() for v in key[:3]):
+            if (not invalid_context and not bad_source and not invalid_identity
+                    and not (sd_conflict or se_conflict) and not raw_surrogate and not raw_dups
+                    and all(v is not None and str(v).strip() for v in key[:3])):
                 key.extend([paper, doi])
                 if table_relevant:
                     key.extend(context)
@@ -767,11 +1020,50 @@ def clean(data, task_text=''):
             reason.append(str(exc))
         if reason:
             review.add(rid)
-        changes.append(dict(id=rid, rule_id=rule, reasons=reason))
+        change = dict(id=rid, rule_id=rule, input_row=i, reasons=reason)
+        if source:
+            change['source'] = source
+        if paper is not None:
+            change['paper_id'] = paper
+        elif doi:
+            change['doi'] = doi
+        if orig_val_text is not None:
+            change['original_value'] = orig_val_text
+        if display_u:
+            change['original_unit'] = display_u
+        if x.get('unit') is not None:
+            change['target_unit'] = x['unit']
+        if x.get('value') is not None:
+            change['normalized_value'] = x['value']
+        if x.get('high') is not None:
+            change['normalized_high'] = x['high']
+        if x.get('sd') is not None:
+            change['normalized_sd'] = x['sd']
+        changes.append(change)
+    uncertainty = 'Disjoint readings require review. Overlap alone does not imply duplication. No imputation or cross-dimensional inference.'
+    if input_issues:
+        uncertainty += ' Input issues: ' + '; '.join(input_issues) + '.'
+    raw_field_names = set()
+    for rec in records:
+        if isinstance(rec, dict):
+            for field_name in rec.keys():
+                if isinstance(field_name, str) and field_name:
+                    raw_field_names.add(field_name)
+    field_mapping, unmapped_fields = {}, []
+    for field_name in sorted(raw_field_names):
+        targets = [field for field, aliases in FIELD_ALIASES.items() if field_name in aliases]
+        if len(targets) == 1:
+            field_mapping[field_name] = targets[0]
+        elif targets:
+            field_mapping[field_name] = targets
+        else:
+            field_mapping[field_name] = None
+            unmapped_fields.append(field_name)
+    input_fields = sorted(raw_field_names)
     result = dict(case_id=data.get('case_id'), rows=rows, changes=changes, relations=relations,
         sources=sources, rules=rules, review=[x['id'] for x in rows if x['id'] in review],
-        status='partial' if review or not rows else 'success',
-        uncertainty='Disjoint readings require review. Overlap alone does not imply duplication. No imputation or cross-dimensional inference.')
+        status='partial' if review or not rows or input_issues else 'success',
+        uncertainty=uncertainty)
     contract = data.get('output_contract', [])
     if isinstance(contract, str):
         contract_keys = [k.strip() for k in re.split(r'[,;，；\s]+', contract) if k.strip()]
@@ -819,13 +1111,33 @@ def clean(data, task_text=''):
         'sourcecount': 'source_count', 'relationcount': 'relation_count', 'changecount': 'change_count',
         'result': 'summary', 'summary': 'summary', 'report': 'summary', 'overview': 'summary',
         'resultobject': 'summary',
+        'fieldmapping': 'field_mapping', 'columnmapping': 'field_mapping',
+        'mapping': 'field_mapping', 'fieldmap': 'field_mapping', 'fielddictionary': 'field_mapping',
+        'unmappedfields': 'unmapped_fields', 'unmapped': 'unmapped_fields',
+        'extrafields': 'unmapped_fields', 'unknownfields': 'unmapped_fields',
+        'inputfields': 'input_fields', 'sourcefields': 'input_fields',
+        'evidence': 'changes', 'evidencerecords': 'changes', 'provenance': 'changes',
+        'traceability': 'changes', 'audittrail': 'changes',
+    }
+    contract_alias_cn = {
+        '清洗后记录': 'rows', '清洗结果': 'rows', '数据表': 'rows', '记录': 'rows', '行': 'rows',
+        '变更记录': 'changes', '修改记录': 'changes', '审计记录': 'changes',
+        '待确认': 'review', '待确认清单': 'review', '人工复核': 'review', '复核': 'review',
+        '关系': 'relations', '重复关系': 'relations', '规则': 'rules', '规则库': 'rules',
+        '来源': 'sources', '来源列表': 'sources', '状态': 'status', '不确定性': 'uncertainty',
+        '案例编号': 'case_id', '行数': 'row_count', '复核数': 'review_count',
+        '来源数': 'source_count', '关系数': 'relation_count', '变更数': 'change_count',
+        '字段映射': 'field_mapping', '未映射字段': 'unmapped_fields', '输入字段': 'input_fields',
+        '证据': 'changes', '来源定位': 'changes',
     }
     unsupported = []
     for key in contract_keys:
         if key in result:
             continue
         nk = norm_key(key)
-        alias = contract_aliases.get(nk)
+        alias = contract_alias_cn.get(str(key).strip()) or contract_aliases.get(nk)
+        if alias is None:
+            alias = _CONTRACT_ALIAS_EXTRA.get(nk)
         if alias is None:
             if any(t in nk for t in ('count', 'total', 'number')):
                 if any(t in nk for t in ('row', 'record')):
@@ -886,6 +1198,12 @@ def clean(data, task_text=''):
             result[key] = len(changes)
         elif alias == 'summary':
             result[key] = summary
+        elif alias == 'field_mapping':
+            result[key] = field_mapping
+        elif alias == 'unmapped_fields':
+            result[key] = unmapped_fields
+        elif alias == 'input_fields':
+            result[key] = input_fields
         else:
             unsupported.append(key)
     if unsupported:
@@ -893,10 +1211,74 @@ def clean(data, task_text=''):
         result.update(status='partial', unsupported_fields=unsupported)
     return result
 
+def _salvage_case_contract(raw_text):
+    case_id = None
+    contract_keys = []
+    if not isinstance(raw_text, str):
+        return case_id, contract_keys
+    m = re.search(r'"case_id"\s*:\s*("(?:[^"\\]|\\.)*")', raw_text)
+    if m:
+        try:
+            value = json.loads(m.group(1))
+            if type(value) in (str, int):
+                case_id = value
+        except Exception:
+            pass
+    m = re.search(r'"output_contract"\s*:\s*\[(.*?)\]', raw_text, re.S)
+    if m:
+        for token in re.findall(r'"(?:[^"\\]|\\.)*"', m.group(1)):
+            try:
+                value = json.loads(token)
+            except Exception:
+                continue
+            if isinstance(value, str) and value.strip() and value not in contract_keys:
+                contract_keys.append(value.strip())
+    return case_id, contract_keys
+
 def failed_result(message):
     return dict(case_id=None, rows=[], changes=[], relations=[], sources=[], rules={},
         review=[], status='failed', uncertainty='Input could not be parsed or processed: ' + message,
         error=message)
+
+def failed_result_with_contract(raw_text, message):
+    result = failed_result(message)
+    case_id, contract_keys = _salvage_case_contract(raw_text)
+    if case_id is not None:
+        result['case_id'] = case_id
+    defaults = {'rows': [], 'changes': [], 'relations': [], 'sources': [], 'rules': {},
+                'review': [], 'status': 'failed',
+                'uncertainty': result['uncertainty'], 'case_id': result['case_id'],
+                'row_count': 0, 'review_count': 0, 'source_count': 0,
+                'relation_count': 0, 'change_count': 0}
+    for key in contract_keys:
+        if key not in result:
+            result[key] = defaults.get(key, None)
+    return result
+
+def _json_payload(result):
+    safe = _sanitize_text(result)
+    try:
+        return json.dumps(safe, ensure_ascii=False, allow_nan=False, indent=2)
+    except (TypeError, ValueError) as exc:
+        safe, _ = _json_safe(safe)
+        try:
+            return json.dumps(_sanitize_text(safe), ensure_ascii=False, allow_nan=False, indent=2)
+        except (TypeError, ValueError):
+            return json.dumps(failed_result('result serialization failed: ' + str(exc)),
+                              ensure_ascii=False, allow_nan=False, indent=2)
+
+def _write_file(dst, payload):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name('.' + dst.name + '.' + str(os.getpid()) + '.tmp')
+    try:
+        tmp.write_text(payload, encoding='utf-8')
+        os.replace(tmp, dst)
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except Exception:
+            pass
 
 if __name__ == '__main__':
     if len(sys.argv) < 2:
@@ -918,19 +1300,21 @@ if __name__ == '__main__':
                 extra_task = ''
     try:
         raw_text = src.read_text(encoding='utf-8-sig')
-        data = json.loads(raw_text, parse_constant=lambda token: token)
+        data = json.loads(raw_text, parse_constant=lambda token: token, object_pairs_hook=_pairs_hook)
         result = clean(data, extra_task)
         if isinstance(data, dict) and result.get('case_id') is None:
             for key in ('id', 'caseId', 'case'):
                 if data.get(key) is not None:
                     result['case_id'] = data.get(key)
                     break
-        payload = json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2)
+        payload = _json_payload(result)
     except Exception as exc:
-        result = failed_result(str(exc))
-        payload = json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2)
+        raw_text = raw_text if 'raw_text' in locals() else ''
+        payload = _json_payload(failed_result_with_contract(raw_text, str(exc)))
     if dst is None:
         sys.stdout.write(payload + '\n')
     else:
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(payload)
+        try:
+            _write_file(dst, payload)
+        except Exception as exc:
+            _write_file(dst, _json_payload(failed_result('cannot write output: ' + str(exc))))

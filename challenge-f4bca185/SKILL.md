@@ -4,7 +4,7 @@ description: 将文献抽取长表中的浓度、面载量、温度与温差以�
 ---
 先读取 `/input/case.json`，以及同目录的 `task.md`（若存在）。核对 `case_id`、任务和 `output_contract`。将长表映射到 `records`，每行保留原字段及定位，并提供唯一 `record_id`、`source`、`entity`、`metric`、`experiment_id`、`sample_id`、`condition`、`value`、`unit` 和可选 `sd`、`se`。宽表先按指标及时点拆行，保留原列名。仅按原文明确等价关系提供 `entity_aliases` 字典。默认目标为 `mg/L`、`g/m²`、`K`（`delta_temperature` 也用 K，但不加温度偏移）；其他指标由 task 声明的目标单位决定，必须同量纲，禁止跨量纲猜测。
 
-运行 `python3 /skills/weekly-skill/clean.py /input/case.json /app/work/draft.json`（本地调试替换为实际绝对路径；脚本也会自动读取输入同目录的 `task.md`）。核对 `raw`、来源、上下界、统计量、`relations` 与 `review`，再按输入契约补全或映射输出。在 `/app/work` 下工作。`unsupported_fields` 中列出的字段以 null 标记，必须依据材料和契约逐项计算或填写，完成后移除已解决项。`source_count` 是去掉 DOI 链接前缀、忽略 ASCII 大小写与首尾空白后的非空来源数；若题目另有定义按题目重算。最终将结果写入 `/app/output/result.json`，其他交付物也放入 `/app/output`。重新读取最终文件，逐一比对原 `case_id` 的值及类型、契约字段、类型和行身份。未解决项保持 `partial` 并说明原因，不能把空占位当成完成。无依据时说明局限。不得删除原始冲突行。
+运行 `python3 /skills/weekly-skill/clean.py /input/case.json /app/work/draft.json`（本地调试替换为实际绝对路径；脚本也会自动读取输入同目录的 `task.md`）。核对 `raw`、来源、上下界、统计量、`relations` 与 `review`，再按输入契约补全或映射输出。在 `/app/work` 下工作。`unsupported_fields` 中列出的字段以 null 标记，必须依据材料和契约逐项计算或填写，完成后移除已解决项。`source_count` 是去掉 DOI 链接前缀、忽略 ASCII 大小写与首尾空白后的非空来源数；若题目另有定义按题目重算。最终将结果写入 `/app/output/result.json`，其他交付物也放入 `/app/output`。重新读取最终文件，逐一比对原 `case_id` 的值及类型、契约字段、类型和行身份。未解决项保持 `partial` 并说明原因，不能把空占位当成完成。无依据时说明局限。不得删除原始冲突行。若契约要求字段映射信息，可读取脚本按需计算的 `field_mapping`、`unmapped_fields`、`input_fields`；`changes` 每项含 `input_row`、`source`、`original_value`/`original_unit`、`target_unit`、`normalized_value` 等追溯字段，可直接用于逐行回查，但 `rows[].raw` 仍需与输入逐行一致。
 
 ## 字段和复核
 Python 3.9+，仅用标准库；`rules.json` 是规则与别名注册表，`selftest.py` 是离线自检。若需预处理，在可写目录另存映射后的 JSON，再替换命令中的输入路径；原始列仍保留。脚本支持常见字段别名（`id`/`record_id`、`paper`/`source`、`analyte`/`entity`、`property`/`metric`、`val`/`value`、`units`/`unit`、`读数`/`量纲` 等）；别名值冲突时进入复核并阻止配对。数值可用 `value`、`val`、`result`、`读数`、`数值`，单位可用 `unit`、`units`、`单位`、`量纲`。忽略空别名，非空写法冲突交给复核。逗号小数或千分位须在 task 中明确声明（不要同时声明两种歧义写法）。单位支持 SI 前缀、复合单位（如 `mPa·s`、`kJ/mol`、`mg L-1`）、平方/立方写法、常见中文单位词；精确有理数换算，输出为 binary64。目标单位优先取 task 中的“统一/归一/换算/规范为…”“以…表示”“target unit: …”，按量纲匹配；无匹配时默认三族按上述目标，其余可解析单位保持原单位并保留原值。单位别名等价（如 `mg/L` 与 `mg L-1`）不判冲突。未知单位、量纲不匹配或缺单位进入复核，数值置 null。
@@ -13,7 +13,9 @@ Python 3.9+，仅用标准库；`rules.json` 是规则与别名注册表，`self
 
 按来源（DOI URL 前缀与 ASCII 大小写忽略）、实体、指标、实验、样本、条件分组，区分 `statistic`、`n`、`replicate`、`timepoint`、`ci_level` 和 `se`。`sd` 按读数比例换算；`se` 仅保留在 raw、不写作 `sd`。若 task 明确 `se` 已按目标单位表示，则不再缩放；否则 `se` 仅按读数比例缩放用于分组比较。`se` 缺失与已知不同，任一不同不列关系。task 说“只比较同 op / 任一端点或 SD 不同即 conflict”时，同运算符的已知值只要端点或 SD 不同即判 conflict；精确相同（同 op、同上下界、同 SD）判 duplicate。缺失身份不配对，`relations` 仅作建议。检查 `rows` 的 `raw` 与输入逐行相等，`changes` 的 `rule_id` 均能在 `rules` 查到，`review` 和计数与契约要求一致。
 
-示例命令（在 Skill 目录执行）为 `python3 clean.py example.json demo-result.json`。示例输出节选为 `{"case_id":"demo","review":["a"],"row_count":2,"review_count":1}`。两条阈值均为 20 g/m²，只有严格大于的记录确定越界。运行 `python3 selftest.py` 可重放语法、换算、关系、契约与失败隔离用例。
+示例命令（在 Skill 目录执行）为 `python3 clean.py example.json demo-result.json`。示例输出节选为 `{"case_id":"demo","review":["a"],"row_count":2,"review_count":1}`。两条阈值均为 20 g/m²，只有严格大于的记录确定越界。运行 `python3 selftest.py` 可重放语法、换算、关系、契约、父级/补充表来源、重复键、孤立代理码与失败隔离用例。
+
+输入若含顶层 `source`/`doi`/`paper_id`/`table_id`，缺失行级标识会继承该父级来源，行上保留 `parent_*` 字段；父子 DOI/来源冲突进入复核并阻止配对。若 `records` 之外还有 `supplement`/`tables`/`sheets` 等表容器，脚本按表对象或补充容器展开为 rows 并保留父级表/来源定位；记录容器缺失、不是数组或某表为空时在 `uncertainty` 与状态中说明。重复 JSON 键不再静默丢失：受影响行进入复核，`changes[].reasons` 列出所有重复键值，配对被阻止，`raw` 保持末值覆盖后的 JSON 等价对象。孤立 Unicode 代理码会被替换为 U+FFFD 并复核该行，其他行照常写出；写文件采用同目录临时文件原子替换，序列化失败不会留下半截文件。
 
 行引用采用唯一的非空字符串或整数编号。重复、缺失、空白或其他类型的编号均进入复核，raw 保留原始记录，`input_row` 从 1 开始。生成的 `@行号` 遇原编号占用时追加下划线。`changes`、`relations` 和 `review` 均使用 `rows.id` 回查，确认来源后再处理合并建议。
 
