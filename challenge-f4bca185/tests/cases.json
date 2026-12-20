@@ -767,6 +767,105 @@
           }
         }
       }
+    },
+    {
+      "name": "registry_aliases",
+      "task": "统一为 %；统一为 mg/L",
+      "input": {
+        "case_id": "registry_aliases",
+        "output_contract": [
+          "rows",
+          "review",
+          "status",
+          "row_count",
+          "review_count",
+          "relation_count"
+        ],
+        "records": [
+          {
+            "record_id": "w1",
+            "source": "10.1234/registry",
+            "entity": "Fe",
+            "metric": "mass_fraction",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "5",
+            "unit": "WT.%"
+          },
+          {
+            "record_id": "m1",
+            "source": "10.1234/registry",
+            "entity": "Fe",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "50",
+            "unit": "mcg/L"
+          }
+        ]
+      },
+      "expect": {
+        "status": "success",
+        "review": [],
+        "relations": [],
+        "row_count": 2,
+        "review_count": 0,
+        "relation_count": 0,
+        "rows": {
+          "w1": {
+            "value": 5.0,
+            "unit": "%"
+          },
+          "m1": {
+            "value": 0.05,
+            "unit": "mg/L"
+          }
+        }
+      }
+    },
+    {
+      "name": "si_prefix_dag",
+      "task": "统一为 g/m²",
+      "input": {
+        "case_id": "si_prefix_dag",
+        "output_contract": [
+          "rows",
+          "review",
+          "status",
+          "row_count",
+          "review_count",
+          "relation_count"
+        ],
+        "records": [
+          {
+            "record_id": "d1",
+            "source": "10.1234/prefix",
+            "entity": "Fe",
+            "metric": "loading",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "2",
+            "unit": "dag/m²"
+          }
+        ]
+      },
+      "expect": {
+        "status": "success",
+        "review": [],
+        "relations": [],
+        "row_count": 1,
+        "review_count": 0,
+        "relation_count": 0,
+        "rows": {
+          "d1": {
+            "value": 20.0,
+            "unit": "g/m²"
+          }
+        }
+      }
     }
   ]
 }

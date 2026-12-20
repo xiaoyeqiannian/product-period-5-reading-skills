@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.1
+- Unit registry consistency: rebuild `UNIT_BASES_LOWER` after `rules.json` merge, so aliases such as `wt.%` resolve case-insensitively (`WT.%`); merge `extra_units` before `unit_aliases`.
+- Removed the incorrect `dag -> g` registry alias: `dag` now resolves through SI prefix `da` as 10 g (e.g. `dag/m²` = 10 g/m²), not 1 g.
+- Added common microgram alias `mcg` (= μg, 1e-6 g) via `rules.json extra_units`; `ug` also parses through the `u` prefix.
+- Docs synced with 5.0/5.1 behavior: `wt%`/`vol%` keep distinct mass/volume bases (no collapse to bare `%`), `atm`/`torr`/`P`/`Å`/`d`/`ppt`/fraction-basis rules documented; `rules.json` schema 5.1.
+- Tests: added `registry_aliases` and `si_prefix_dag` cases to `tests/cases.json` (9 CLI cases); selftest, example-output parity and fixed-case replay stay green.
+
 ## 5.0
 - Robustness: lone Unicode surrogates in raw keys/values are replaced with U+FFFD and flagged in review instead of crashing UTF-8 serialization; all outputs are sanitized and written via atomic temp-file replace so failures never truncate an existing result; malformed JSON still salvages `case_id` and `output_contract` keys into a structured failed result.
 - Auditability: JSON duplicate keys are preserved via `object_pairs_hook`; affected rows are reviewed with all duplicate values listed in `changes[].reasons`, blocked from pairing, while `raw` stays standard last-wins JSON.

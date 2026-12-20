@@ -1,7 +1,7 @@
 {
-  "schema_version": "literature-cleaning-rules/5.0",
+  "schema_version": "literature-cleaning-rules/5.1",
   "skill": "literature-long-table",
-  "description": "Machine-readable registry for clean.py 5.0. Priority is top-to-bottom: first matching rule decides the row audit entry; failed rows retain raw evidence and are reviewed. clean.py merges field, metric, unit and output-contract aliases below at startup; all logic remains stdlib-only and deterministic.",
+  "description": "Machine-readable registry for clean.py 5.1. Priority is top-to-bottom: first matching rule decides the row audit entry; failed rows retain raw evidence and are reviewed. clean.py merges field, metric, extra-unit, unit-alias and output-contract registries below at startup (rebuilding the case-insensitive unit index afterwards); all logic remains stdlib-only and deterministic.",
   "priority_order": [
     "R010_record_identity",
     "R020_row_shape",
@@ -449,14 +449,24 @@
       "数据值"
     ]
   },
+  "extra_units": {
+    "mcg": {
+      "dim": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "factor": "0.000001",
+      "prefixable": false
+    }
+  },
   "unit_aliases": {
-    "dag": "g",
-    "wt%": "%",
-    "wt.%": "%",
-    "重量%": "%",
-    "质量%": "%",
-    "vol%": "%",
-    "体积%": "%"
+    "wt.%": "wt%",
+    "重量%": "wt%",
+    "质量%": "wt%",
+    "体积%": "vol%"
   },
   "unit_families": {
     "concentration": {

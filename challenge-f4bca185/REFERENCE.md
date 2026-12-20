@@ -9,7 +9,7 @@
 - 输入：UTF-8 JSON（允许 BOM），顶层可为记录数组，或含 `records` 数组的对象；也接受 `rows`/`items`/`measurements`/`data`/`records_list` 作为记录容器。`records` 之外可识别 `supplement`/`supplementary`/`supplemental`/`supplement_tables`/`tables`/`sheets`/`additional_records`/`extra_records`/`appendix`/`appendices`/`data` 表容器：元素为表对象（内含 `records` 等数组）时逐表展开，元素为记录字典数组时作为附加记录，并继承顶层 `source`/`doi`/`paper_id`/`table_id`。`task` 字段与同目录 `task.md` 会合并用于解析目标单位、范围与关系规则。
 - 输出：`case_id` 原值原类型、`rows`、`changes`、`relations`、`sources`、`rules`、`review`、`status`、`uncertainty`，并按 `output_contract` 补充映射字段与计数。`change` 含 `id`、`rule_id`、`input_row`、`reasons`、`source`、`original_value`/`original_unit`、`target_unit`、`normalized_value`/`normalized_high`/`normalized_sd` 等追溯字段。若契约要求映射，可按需输出 `field_mapping`、`unmapped_fields`、`input_fields`。输出不写 NaN/Infinity，不含时间戳或随机数；写文件时自动创建父目录并以同目录临时文件原子替换。
 - 失败：输入无法解析时仍写出结构化 `status=failed`、`error` 与空结果；单行异常只让该行保留原证据并复核，不中断整批。重复 JSON 键和孤立 Unicode 代理码均按行隔离审计（见第 8 节）。
-- 自检：在 Skill 目录运行 `python3 selftest.py`。它通过真实 CLI 重放 `tests/cases.json` 的七个案例（三族量纲、task.md 规则与 se、通用量纲、格式与动态契约、父级来源与字段映射、中文单位、补充表），并用 `tests/fixtures/` 的可迁移脏数据夹具覆盖孤立代理码、重复键、父级/补充表来源、失败/空输入隔离与示例输出一致性。
+- 自检：在 Skill 目录运行 `python3 selftest.py`。它通过真实 CLI 重放 `tests/cases.json` 的九个案例（三族量纲、task.md 规则与 se、通用量纲、格式与动态契约、父级来源与字段映射、中文单位、补充表、注册表单位别名、SI 前缀 `dag`），并用 `tests/fixtures/` 的可迁移脏数据夹具覆盖孤立代理码、重复键、父级/补充表来源、失败/空输入隔离与示例输出一致性。
 
 ## 2. 字段与别名
 
@@ -35,11 +35,11 @@
 ## 3. 量纲与换算
 
 - **默认三族**：`concentration → mg/L`、`loading → g/m²`、`temperature → K`、`delta_temperature → K`。`ΔT`、`ΔTemperature`、`temperature_difference`、`温差` 等映射到 `delta_temperature`；中文指标名也映射到规范名。
-- **通用精确换算**：内置 g/m/s/mol/K 基本单位、SI 前缀（Y…a，含 μ/u）、复合乘除与括号（如 `J/(mol·K)`、`mPa·s`、`kJ/mol`、`mg L-1`、`cm2`/`cm²`），以及 `Pa/bar/atm/torr/mmHg`、`J/cal/eV/Wh`、`N`、`W`、`Hz`、`M`（mol/L）、`%`/`ppm`/`ppb` 等。`Fraction` 精确比较，仅输出时转 binary64。
-- **任务目标单位**：从 task/task.md 中读取“统一/归一/换算/转换/规范（为/到/成/至）…”“以/用…表示”“target unit: …”，按量纲匹配。某指标没有默认目标时，使用同量纲的 task 目标；若 task 未给目标，则接受可解析的原单位并保持原值。未知单位、缺单位、量纲不匹配（如浓度用 `mg`）保留读数并复核，数值置 null。常见中文单位词会规范化，支持 `毫克/升`、`毫克每升`、`克/平方米`、`mg/升`、`摄氏度`、`千帕` 等组合，以及 `wt%`/`vol%`/`重量%`/`体积%` 到 `%` 的别名。
+- **通用精确换算**：内置 g/m/s/mol/K 基本单位、SI 前缀（Y…a，含 μ/u）、复合乘除与括号（如 `J/(mol·K)`、`mPa·s`、`kJ/mol`、`mg L-1`、`cm2`/`cm²`），以及 `Pa/bar/atm/torr/mmHg`、`J/cal/eV/Wh`、`N`、`W`、`Hz`、`P`/poise (Pa·s)、`Å`、`d`/day、`M`（mol/L）、`%`/`wt%`/`vol%`/`ppm`/`ppb`/`ppt` 等；`mcg` 作为 μg 的常见别名由注册表 `extra_units` 提供（`ug` 也可由 u+g 前缀解析）。`Fraction` 精确比较，仅输出时转 binary64。
+- **任务目标单位**：从 task/task.md 中读取“统一/归一/换算/转换/规范（为/到/成/至）…”“以/用…表示”“target unit: …”，按量纲匹配。某指标没有默认目标时，使用同量纲的 task 目标；若 task 未给目标，则接受可解析的原单位并保持原值。未知单位、缺单位、量纲不匹配（如浓度用 `mg`）保留读数并复核，数值置 null。常见中文单位词会规范化，支持 `毫克/升`、`毫克每升`、`克/平方米`、`mg/升`、`摄氏度`、`千帕` 等组合；`wt%`/`重量%`/`质量%` 保留质量分数基准，`vol%`/`体积%` 保留体积分数基准，`mol%` 为摩尔分数，均不并入裸 `%`；同组缺失或冲突的分数基准进入复核且不合并。
 - **温度**：绝对温度走仿射换算（°C/°F/K）；`delta_temperature` 只乘度差比例，不加 273.15。`sd` 只乘比例、不加偏移。
 - **`se` 语义**：`se` 只保留在 raw，不写入 rows，也绝不写成 `sd`。若 task 明确 `se` 已按目标单位表示，则不缩放；否则 se 仅乘与 sd 相同的比例用于分组比较。`se` 缺失与已知不同，任一不同不列关系。
-- 单位表可扩展：在 `clean.py` 的 `UNIT_BASES` 增加 `(dim, factor, prefixable)`，或在 `rules.json` 写 `extra_units`（`dim`/`factor`/`prefixable`）；别名目标须是已存在的基本单位 token。改动后重跑 `selftest.py`。
+- 单位表可扩展：在 `clean.py` 的 `UNIT_BASES` 增加 `(dim, factor, prefixable)`，或在 `rules.json` 写 `extra_units`（`dim`/`factor`/`prefixable`）与 `unit_aliases`；`extra_units` 先于别名合并，别名目标须是已存在的单位 token。合并后会重建大小写与前后缀索引，因此 `WT.%`、`MCG` 等大小写写法可解析；`dag` 不设别名，按 SI 前缀 da+g=10 g 处理。改动后重跑 `selftest.py`。
 
 ### 3.1 常用单位换算表（精确因子，输出 binary64）
 
@@ -48,11 +48,11 @@
 | 质量浓度 | `mg/L` | `mg/L` ×1；`g/L` ×1000；`µg/mL` ×1；`µg/L`/`mg/m³` ×0.001；`ng/L`/`µg/m³` ×1e-6；`mg/mL` ×1000 | SI 前缀与复合写法（`mg L-1`、`g·L−1`、`毫克每升`）等价；质量浓度与摩尔浓度（`mol/L`/`mM`/`µM`）量纲不同，不擅自换算，进入复核 |
 | 面载量 | `g/m²` | `g/m²` ×1；`mg/cm²` ×10；`mg/m²` ×0.001；`µg/cm²` ×0.01；`kg/m²` ×1000；`g/cm²` ×10000 | 复合面积单位 `cm2`/`cm²`/`m-2` 均可解析；`mg m−2` 已按面积指数处理 |
 | 温度 | `K` | `K` ×1 + 0；`°C`/`℃` ×1 + 273.15；`°F`/`℉` ×5/9 + 255.372222…；`delta_temperature`/`ΔT` 只乘比例（`°C`、`K` ×1，`°F` ×5/9），不加偏移 | `sd`/`se` 只乘比例不加偏移 |
-| 压力 | 保持/任务指定 | `Pa` ×1；`kPa` ×1000；`MPa` ×1e6；`bar` ×1e5；`atm` ×101325；`torr` ×101325/760；`mmHg` ×133.322387415 | 默认无压力目标时保留原单位；任务声明目标后按同量纲转换 |
+| 压力 | 保持/任务指定 | `Pa` ×1；`kPa` ×1000；`MPa` ×1e6；`bar` ×1e5；`atm` ×101325；`torr` ×101325/760；`mmHg` ×133.322387415（内部按 g/(m·s²) 基单位换算） | 默认无压力目标时保留原单位；任务声明目标后按同量纲转换 |
 | 能量 | 保持/任务指定 | `J` ×1；`kJ` ×1000；`cal` ×4.184；`eV` ×1.602176634e-19；`Wh` ×3600 | `mWh`/`kWh` 由前缀展开 |
 | 力 / 功率 / 频率 | 保持/任务指定 | `N`（kg·m/s²）；`W`（J/s）；`Hz`（1/s） | 支持 `mN`、`mW`、`kHz` 等 SI 前缀 |
-| 体积 / 长度 / 时间 / 物质的量 | 保持/任务指定 | `L` ×0.001 m³；`mL` ×1e-6 m³；`µL` ×1e-9 m³；`m`/`cm`/`mm`；`s`/`min`/`h`/`d`；`mol`/`mmol`/`µmol` | 密度、速率等复合单位由乘除与括号解析 |
-| 无量纲 | 保持/任务指定 | `%`/`percent`/`wt%`/`vol%` ×0.01；`ppm` ×1e-6；`ppb` ×1e-9；`1`/`fraction` ×1 | 无量纲指标（pH、count、ratio 等）保留原值；`%` 与 `wt%` 仅在同为百分比时别名 |
+| 体积 / 长度 / 时间 / 物质的量 | 保持/任务指定 | `L` ×0.001 m³；`mL` ×1e-6 m³；`µL` ×1e-9 m³；`m`/`cm`/`mm`/`Å`；`s`/`min`/`h`/`d`/`day`；`mol`/`mmol`/`µmol` | 密度、速率等复合单位由乘除与括号解析；`da` 前缀为 ×10（如 `dag/m²`=10 g/m²） |
+| 无量纲/分数 | 保持/任务指定 | `%`/`percent` ×0.01；`wt%`（质量分数）与 `vol%`（体积分数）各按自身基准 ×0.01、不互并为裸 `%`；`ppm` ×1e-6；`ppb` ×1e-9；`ppt` ×1e-12；`1`/`fraction` ×1；`mcg`=µg（×1e-6 g） | 无量纲指标（pH、count、ratio 等）保留原值；不同分数基准不合并，同组缺基准或基准冲突进入复核 |
 
 换算公式写入 `rules[rule_id]`，采用 `Fraction` 精确比较并在输出时转 binary64；原始值始终保留在 `rows[].raw`，变更记录保存 `original_value`/`original_unit` 与 `normalized_value`/`target_unit`。
 
@@ -82,8 +82,8 @@
 
 ## 7. 维护与回归
 
-- `rules.json` 是规则优先级、字段别名、指标别名、单位族与契约别名的机器可读清单（当前 schema 5.0，18 条编号规则）；`clean.py` 启动时合并其中的 `field_aliases`、`metric_aliases`、`unit_aliases`、`extra_units` 与 `output_contract_aliases`，缺失或损坏时回退内置表。
-- 修改单位、别名或关系规则后至少运行：`python3 selftest.py`（七案例 + `tests/fixtures` 原始代理码/重复键/父级/残缺 JSON 夹具）、`python3 clean.py example.json demo-result.json`、本地 measurement 固定案例（三族 + transfer + 负例），并核对 `rows[].raw` 与输入逐行相等、`changes[].rule_id` 均存在于 `rules`、`review` 与计数一致、重复运行输出字节一致。
+- `rules.json` 是规则优先级、字段别名、指标别名、单位族与契约别名的机器可读清单（当前 schema 5.1，18 条编号规则）；`clean.py` 启动时合并其中的 `field_aliases`、`metric_aliases`、`unit_aliases`、`extra_units` 与 `output_contract_aliases`（先 `extra_units` 后 `unit_aliases`，随后重建单位大小写索引），缺失或损坏时回退内置表。
+- 修改单位、别名或关系规则后至少运行：`python3 selftest.py`（九案例 + `tests/fixtures` 原始代理码/重复键/父级/残缺 JSON 夹具）、`python3 clean.py example.json demo-result.json`、本地 measurement 固定案例（三族 + transfer + 负例），并核对 `rows[].raw` 与输入逐行相等、`changes[].rule_id` 均存在于 `rules`、`review` 与计数一致、重复运行输出字节一致。
 - 本地合成测量与自检不是官方得分；只有 `playground submit` 成功回执与最终官方分数才代表平台结果。
 
 ## 8. 边界案例
@@ -102,3 +102,5 @@
 12. **孤立代理码**：字符串/键中的孤立 UTF-16 代理码（如 `\ud800`）替换为 U+FFFD 并复核该行，其他行继续输出且文件为合法 UTF-8 JSON；写盘使用临时文件原子替换。
 13. **父级来源/补充表**：顶层 `doi`/`source`/`paper_id` 由缺省行继承并另存 `parent_*`；父子 DOI 冲突复核且不配对；`supplement`/`tables` 中的表对象按顺序展开，行身份和 `input_row` 连续。
 14. **字段映射/未映射列**：`field_mapping` 标注每个输入列对应的逻辑字段或 `null`，`unmapped_fields` 列出未识别列，原始列仍完整保留在 `raw` 中。
+15. **注册表单位别名与 SI 前缀**：`WT.%` 经合并后的别名索引解析为质量分数 `%`；`mcg/L` 按 `extra_units` 的 μg 因子换算为 `mg/L`；`dag/m²` 按 SI 前缀 `da`=×10 换算为 `g/m²`，不误当成 `g`。
+16. **分数基准**：`wt%`/`重量%`/`质量%`、`vol%`/`体积%` 与 `mol%` 基准不同，不合并；同组缺失或基准冲突进入复核并阻止配对。

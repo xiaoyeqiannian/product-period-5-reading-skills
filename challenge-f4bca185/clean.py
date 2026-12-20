@@ -22,6 +22,7 @@ FIELD_ALIASES = {
     'replicate': ('replicate','replicate_id','replicate_no','rep','重复','重复编号','重复次数'),
     'timepoint': ('timepoint','time_point','time','时间点','时间','采样时间','时点'),
     'ci_level': ('ci_level','confidence_level','ci','置信水平','置信度'),
+    'basis': ('basis','fraction_basis','ratio_basis','weight_basis','基准','分数基准','含量基准','计量基准'),
     'source_id': ('source_id','source_no','publication_id'),
     'table_id': ('table_id','table','table_no','table_name','table_label','表号','表编号','表格'),
     'unit': ('unit','units','uom','unit_of_measure','unit_name','unit_label','units_label','单位','量纲','单位名称'),
@@ -56,7 +57,8 @@ UNIT_BASES = {
     'minutes': (_dims(time=1), Q(60), False),
     'h': (_dims(time=1), Q(3600), False), 'hr': (_dims(time=1), Q(3600), False),
     'hour': (_dims(time=1), Q(3600), False), 'hours': (_dims(time=1), Q(3600), False),
-    'day': (_dims(time=1), Q(86400), False), 'days': (_dims(time=1), Q(86400), False),
+    'd': (_dims(time=1), Q(86400), False), 'day': (_dims(time=1), Q(86400), False),
+    'days': (_dims(time=1), Q(86400), False),
     'mol': (_dims(amount=1), Q(1), True), 'mole': (_dims(amount=1), Q(1), True),
     'moles': (_dims(amount=1), Q(1), True),
     'K': (_dims(temperature=1), Q(1), True), 'kelvin': (_dims(temperature=1), Q(1), True),
@@ -74,9 +76,13 @@ UNIT_BASES = {
     'pascal': (_dims(mass=1, length=-1, time=-2), Q(1000), True),
     'pascals': (_dims(mass=1, length=-1, time=-2), Q(1000), True),
     'bar': (_dims(mass=1, length=-1, time=-2), Q(100000000), True),
-    'atm': (_dims(mass=1, length=-1, time=-2), Q(101325000000), False),
-    'torr': (_dims(mass=1, length=-1, time=-2), Q(101325000000, 760), False),
+    'atm': (_dims(mass=1, length=-1, time=-2), Q(101325000), False),
+    'torr': (_dims(mass=1, length=-1, time=-2), Q(101325000, 760), False),
     'mmHg': (_dims(mass=1, length=-1, time=-2), Q('133322.387415'), False),
+    'P': (_dims(mass=1, length=-1, time=-1), Q(100), True),
+    'poise': (_dims(mass=1, length=-1, time=-1), Q(100), True),
+    'Å': (_dims(length=1), Q(1, 10**10), False),
+    'angstrom': (_dims(length=1), Q(1, 10**10), False),
     'N': (_dims(mass=1, length=1, time=-2), Q(1000), True),
     'newton': (_dims(mass=1, length=1, time=-2), Q(1000), True),
     'newtons': (_dims(mass=1, length=1, time=-2), Q(1000), True),
@@ -87,13 +93,12 @@ UNIT_BASES = {
     'M': (_dims(length=-3, amount=1), Q(1000), True),
     '1': (_dims(), Q(1), False), 'fraction': (_dims(), Q(1), False),
     '%': (_dims(), Q(1,100), False), 'percent': (_dims(), Q(1,100), False),
+    'wt%': (_dims(), Q(1,100), False), 'vol%': (_dims(), Q(1,100), False),
     'ppm': (_dims(), Q(1,10**6), False), 'ppb': (_dims(), Q(1,10**9), False),
+    'ppt': (_dims(), Q(1,10**12), False),
 }
 
 UNIT_BASES_LOWER = {}
-for _name, _spec in UNIT_BASES.items():
-    if _name.islower() or _name in ('percent',):
-        UNIT_BASES_LOWER[_name.lower()] = _spec
 
 TEMP_UNITS = {
     'K': (Q(1), Q(0), 'K'), 'kelvin': (Q(1), Q(0), 'K'), 'kelvins': (Q(1), Q(0), 'K'),
@@ -150,9 +155,6 @@ try:
                 for _a in _aliases:
                     if isinstance(_a, str):
                         _CONTRACT_ALIAS_EXTRA[re.sub(r'[^a-z0-9]+', '', _a.lower())] = _canon
-        for _alias, _target in (_cfg.get('unit_aliases') or {}).items():
-            if isinstance(_alias, str) and isinstance(_target, str) and _target in UNIT_BASES:
-                UNIT_BASES[_alias] = UNIT_BASES[_target]
         for _name, _spec in (_cfg.get('extra_units') or {}).items():
             try:
                 if isinstance(_spec, dict) and isinstance(_spec.get('factor'), str):
@@ -160,8 +162,18 @@ try:
                     UNIT_BASES[_name] = (tuple(_spec['dim']), Q(_spec['factor']), bool(_spec.get('prefixable', False)))
             except Exception:
                 pass
+        for _alias, _target in (_cfg.get('unit_aliases') or {}).items():
+            if isinstance(_alias, str) and isinstance(_target, str) and _target in UNIT_BASES:
+                UNIT_BASES[_alias] = UNIT_BASES[_target]
 except Exception:
     pass
+
+# Rebuild the case-insensitive index after registry aliases/units are merged so
+# forms such as WT.% or prefixed aliases resolve consistently with built-ins.
+UNIT_BASES_LOWER.clear()
+for _name, _spec in UNIT_BASES.items():
+    if _name.islower() or _name in ('percent',):
+        UNIT_BASES_LOWER[_name.lower()] = _spec
 
 def unit_symbol_key(value):  # compatibility helper for legacy callers
     return unit_symbol(value)
@@ -296,7 +308,8 @@ CN_UNIT_ALIASES = {
     '微克/平方厘米': 'μg/cm²', '开尔文': 'K', '摄氏度': '°C', '华氏度': '°F',
     '千帕': 'kPa', '兆帕': 'MPa', '帕斯卡': 'Pa', '焦耳': 'J', '千焦': 'kJ',
     '摩尔/升': 'mol/L', '毫摩尔/升': 'mmol/L', '毫升': 'mL', '升': 'L',
-    'wt%': '%', 'wt.%': '%', '重量%': '%', '质量%': '%', 'vol%': '%', '体积%': '%',
+    'wt%': 'wt%', 'wt.%': 'wt%', '重量%': 'wt%', '质量%': 'wt%',
+    'vol%': 'vol%', '体积%': 'vol%',
 }
 _CN_UNIT_WORDS = (
     ('毫摩尔', 'mmol'), ('微摩尔', 'μmol'), ('摩尔', 'mol'),
@@ -336,13 +349,38 @@ def _unit_signature(sym):
     except Exception:
         return ('raw', sym)
 
+def _fraction_basis(value):
+    """Classify mass/volume/mole fraction basis from a unit, metric or basis field."""
+    if value is None:
+        return ''
+    s = str(value).strip().lower().replace('µ', 'μ')
+    if not s:
+        return ''
+    s2 = s.replace(' ', '').replace('_', '').replace('-', '')
+    if ('质量分数' in s or '重量分数' in s or '质量百分' in s or '重量百分' in s
+            or 'wt%' in s or 'wt.%' in s or '重量%' in s or '质量%' in s or 'w/w' in s
+            or 'massfraction' in s2 or 'weightfraction' in s2 or 'mass%' in s):
+        return 'mass'
+    if ('体积分数' in s or '体积百分' in s or 'vol%' in s or 'v/v' in s or 'v%' in s
+            or 'volumefraction' in s2):
+        return 'volume'
+    if ('摩尔分数' in s or 'mol%' in s or 'molefraction' in s2 or 'mole%' in s):
+        return 'mole'
+    if s in ('mass', 'weight', 'wt', 'w', '质量', '重量', '质量基准', '重量基准'):
+        return 'mass'
+    if s in ('volume', 'vol', 'v', '体积', '体积基准'):
+        return 'volume'
+    if s in ('mole', 'mol', '摩尔', '摩尔基准'):
+        return 'mole'
+    return ''
+
 def _target_units_from_task(task):
     found = []
     patterns = (
         r'(?:统一|归一|换算|转换|规范)(?:为|到|成|至)?\s*(.{1,40}?)(?=[，,。；;、\n]|允许|并|或|的|$|[\u4e00-\u9fff])',
         r'(?:以|用)\s*(.{1,24}?)\s*表示',
         r'target(?:\s+unit)?\s*[:=]?\s*(.{1,24}?)(?=[，,。；;、\n\s]|$)',
-        r'(?:convert(?:ed)?|normaliz(?:e|ed)|normalis(?:e|ed)|report(?:ed)?|express(?:ed)?|standardiz(?:e|ed))\s+(?:all\s+\w+\s+)?(?:to|in|as)\s+(.{1,24}?)(?=[,.;\n\s]|$)',
+        r'(?:convert(?:ed)?|normaliz(?:e|ed)|normalis(?:e|ed)|report(?:ed)?|express(?:ed)?|standardiz(?:e|ed))(?:\s+[A-Za-z][\w-]*){0,4}\s+(?:to|in|as)\s+(.{1,24}?)(?=[,.;\n\s]|$)',
         r'\b(?:all\s+)?(?:values?|units?)\s+in\s+(.{1,20}?)(?=[,.;\n\s]|$)',
     )
     for pat in patterns:
@@ -406,6 +444,7 @@ def _resolve_conversion(metric, unit_text, task):
         raise ValueError('missing unit')
 
     src_dims, src_factor = parse_unit(usym)
+    src_basis = _fraction_basis(usym) or _fraction_basis(mcanon)
     target = None
     for t in targets:
         try:
@@ -413,6 +452,9 @@ def _resolve_conversion(metric, unit_text, task):
         except Exception:
             continue
         if tdims == src_dims:
+            tbasis = _fraction_basis(t)
+            if src_basis and tbasis and src_basis != tbasis:
+                continue
             target = _display_unit(t)
             break
     default = DEFAULT_TARGETS.get(mcanon) if isinstance(mcanon, str) else None
@@ -439,6 +481,9 @@ def _resolve_conversion(metric, unit_text, task):
     tgt_dims, tgt_factor = parse_unit(target)
     if tgt_dims != src_dims:
         raise ValueError('unit dimension mismatch')
+    tgt_basis = _fraction_basis(target)
+    if src_basis and tgt_basis and src_basis != tgt_basis:
+        raise ValueError('fraction basis mismatch')
     scale = src_factor / tgt_factor
     return mcanon, target, scale, Q(0)
 
@@ -490,8 +535,8 @@ def valid_condition(value):
 
 def strictly_before(left, right):
     """All admissible values of left are below every value of right."""
-    op, value, high = left
-    other, lower, _ = right
+    op, value, high = left[:3]
+    other, lower, _ = right[:3]
     if op in ('>', '≥') or other in ('<', '≤'):
         return False
     upper = high if high is not None else value
@@ -741,6 +786,7 @@ def clean(data, task_text=''):
     bounds = re.search(r'(?:允许(?:范围)?|有效范围|allowed(?:\s+range)?|valid\s+range)\s*\[\s*(' + num + r')\s*,\s*(' + num + r')\s*\]', task, re.I)
     table_relevant = bool(re.search(r'同(?:一)?表号|同一张表|same\s+table', task, re.I))
     rows, changes, relations, sources = [], [], [], []
+    basis_rows = []
     review, rules, groups = set(), {}, defaultdict(list)
     ids, id_conflicts = [], []
     for raw in records:
@@ -842,6 +888,20 @@ def clean(data, task_text=''):
         unit_raw = unit_values[0] if unit_values else None
         if isinstance(unit_raw, (dict, list, bool)):
             unit_raw = None
+        basis_value, _, basis_alias_conflict = pick(r, 'basis')
+        unit_basis = _fraction_basis(unit_values[0]) if unit_values else ''
+        metric_basis = _fraction_basis(metric)
+        field_basis = _fraction_basis(basis_value) if basis_value is not None else ''
+        if basis_value is not None and not field_basis:
+            field_basis = str(basis_value).strip().lower()
+        bad_basis = (basis_alias_conflict or any(a and b and a != b for a, b in (
+            (unit_basis, metric_basis), (unit_basis, field_basis), (metric_basis, field_basis))))
+        basis = unit_basis or field_basis or metric_basis or ''
+        fraction_like = bool(basis or unit_basis or metric_basis or
+            (isinstance(metric, str) and any(t in metric.lower() for t in
+                ('fraction', 'ratio', 'proportion', 'percent', 'percentage', '分数', '比例', '含量'))) or
+            (unit_values and str(unit_values[0]).strip().lower() in
+                ('%', 'percent', 'wt%', 'wt.%', 'vol%', 'ppm', 'ppb', 'ppt', '1', 'fraction')))
         x = dict(id=rid, raw=safe_raw, entity=entity, metric=metric, unit=unit_raw, op='unknown', value=None, high=None, sd=None)
         if type(p_doi_raw) in (str, int):
             x['parent_doi'] = p_doi_raw
@@ -872,6 +932,8 @@ def clean(data, task_text=''):
         if id_conflicts[i - 1]:
             reason.append('conflicting record_id aliases')
             review.add(rid)
+        if bad_basis:
+            reason.append('conflicting fraction basis')
         orig_val_text = None
         display_u = None
         try:
@@ -885,6 +947,8 @@ def clean(data, task_text=''):
             metric = target_metric
             x['metric'] = metric
             x['unit'] = target_unit
+            if not basis:
+                basis = _fraction_basis(target_unit)
             display_u = _display_unit(unit_raw) if unit_raw is not None else ''
             display_u = _translate_cn_unit(display_u)
             rule = metric + '_' + (display_u or 'unitless')
@@ -985,7 +1049,7 @@ def clean(data, task_text=''):
                 reason.append('unresolved context: ' + ', '.join(invalid_context))
             if sd_conflict or se_conflict:
                 reason.append('conflicting dispersion aliases')
-            if (not invalid_context and not bad_source and not invalid_identity
+            if (not invalid_context and not bad_source and not invalid_identity and not bad_basis
                     and not (sd_conflict or se_conflict) and not raw_surrogate and not raw_dups
                     and all(v is not None and str(v).strip() for v in key[:3])):
                 key.extend([paper, doi])
@@ -994,6 +1058,10 @@ def clean(data, task_text=''):
                 else:
                     key.append(source_id)
                 key.extend(extras)
+                base_key = json.dumps(key, sort_keys=True, default=str)
+                unit_sig = _unit_signature(x['unit']) if x.get('unit') is not None else None
+                basis_rows.append((rid, base_key, basis, fraction_like))
+                key.extend([basis, unit_sig])
                 group = groups[json.dumps(key, sort_keys=True, default=str), se]
                 current = (op, lo, hi, sd)
                 for other, kind, values in group:
@@ -1010,7 +1078,7 @@ def clean(data, task_text=''):
                             relations.append([other, rid, 'conflict'])
                             review.update([other, rid])
                     elif compare_bounds and (
-                            strictly_before(previous, current) or strictly_before(current, previous)) and op == kind:
+                            strictly_before(previous, current) or strictly_before(current, previous)):
                         relations.append([other, rid, 'conflict'])
                         review.update([other, rid])
                 group.append((rid, op, (lo, hi, sd)))
@@ -1018,6 +1086,8 @@ def clean(data, task_text=''):
             rule = 'retain'
             rules[rule] = 'Keep raw evidence without inferring missing values or merging unresolved records.'
             reason.append(str(exc))
+        if basis:
+            x['basis'] = basis
         if reason:
             review.add(rid)
         change = dict(id=rid, rule_id=rule, input_row=i, reasons=reason)
@@ -1040,6 +1110,17 @@ def clean(data, task_text=''):
         if x.get('sd') is not None:
             change['normalized_sd'] = x['sd']
         changes.append(change)
+    change_by_id = {c['id']: c for c in changes}
+    known_basis = defaultdict(set)
+    for rid, bkey, b, fl in basis_rows:
+        if b:
+            known_basis[bkey].add(b)
+    for rid, bkey, b, fl in basis_rows:
+        if fl and not b and known_basis.get(bkey):
+            review.add(rid)
+            ch = change_by_id.get(rid)
+            if ch is not None and 'fraction basis missing or unknown; not merged' not in ch.get('reasons', []):
+                ch.setdefault('reasons', []).append('fraction basis missing or unknown; not merged')
     uncertainty = 'Disjoint readings require review. Overlap alone does not imply duplication. No imputation or cross-dimensional inference.'
     if input_issues:
         uncertainty += ' Input issues: ' + '; '.join(input_issues) + '.'
