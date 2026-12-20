@@ -1,0 +1,478 @@
+{
+  "schema_version": "literature-cleaning-rules/4.0",
+  "skill": "literature-long-table",
+  "description": "Machine-readable registry for clean.py. Priority is top-to-bottom: first matching rule decides the row audit entry; failed rows retain raw evidence and are reviewed. clean.py merges the field_aliases below at startup; all logic remains stdlib-only and deterministic.",
+  "priority_order": [
+    "R010_record_identity",
+    "R020_row_shape",
+    "R030_numeric_format",
+    "R040_missing_and_nd",
+    "R050_expression_operator_range",
+    "R060_unit_normalization",
+    "R070_unit_conversion",
+    "R080_temperature_offset",
+    "R090_dispersion_sd_se",
+    "R100_allowed_bounds",
+    "R110_comparison_context",
+    "R120_duplicate_conflict_policy",
+    "R130_review_status",
+    "R140_contract_mapping",
+    "R150_json_output"
+  ],
+  "rules": [
+    {
+      "id": "R010_record_identity",
+      "priority": 10,
+      "name": "Preserve original record identity",
+      "condition": "record_id picked from aliases; missing, non-scalar or repeated ids are replaced with @<input_row>; conflicting id aliases are reviewed",
+      "effect": "rows[].id preserves the original record_id whenever it is valid and unique; raw keeps the complete source row",
+      "review": [
+        "missing, invalid or repeated record_id",
+        "conflicting record_id aliases"
+      ]
+    },
+    {
+      "id": "R020_row_shape",
+      "priority": 20,
+      "name": "Isolate malformed rows",
+      "condition": "each input record is cleaned independently; non-object rows become a retained placeholder row",
+      "effect": "one output row and one change entry per input row; valid peers still serialize when one row fails",
+      "review": [
+        "invalid row"
+      ]
+    },
+    {
+      "id": "R030_numeric_format",
+      "priority": 30,
+      "name": "Parse numeric formats exactly",
+      "condition": "supports decimal point/comma (declared), thousands separators, unicode minus, superscript exponents, value±uncertainty and non-finite JSON tokens",
+      "effect": "Fraction comparison, binary64 output; non-finite raw tokens are preserved as strings and reviewed; INF/NaN never produce invalid JSON",
+      "review": [
+        "invalid numeric format",
+        "non-finite numeric value in raw",
+        "ambiguous uncertainty"
+      ]
+    },
+    {
+      "id": "R040_missing_and_nd",
+      "priority": 40,
+      "name": "Preserve ND and missing evidence",
+      "condition": "ND tokens and missing placeholders are matched before numeric parsing",
+      "effect": "op=ND or op=missing, value/high/sd=null, unit resolved to target when available; no imputation",
+      "review": [
+        "ND",
+        "missing"
+      ]
+    },
+    {
+      "id": "R050_expression_operator_range",
+      "priority": 50,
+      "name": "Parse operators and ranges",
+      "condition": "exact, <=/>=, <, >, <=, >=, range (en dash or tilde); operator plus range and malformed expressions are rejected",
+      "effect": "op is one of =,<,≤,>,≥,range,ND,missing,unknown; range stores lower bound in value and upper bound in high",
+      "review": [
+        "invalid numeric format",
+        "ambiguous expression"
+      ]
+    },
+    {
+      "id": "R060_unit_normalization",
+      "priority": 60,
+      "name": "Normalize unit syntax",
+      "condition": "unicode micro symbols, superscripts 2/3, middle dot, slash/star and common Chinese unit words are normalized before parsing; equivalent unit aliases are compared by dimension and exact factor",
+      "effect": "conflicting unit aliases are rejected; equivalent spellings (for example mg/L and mg L-1) are not treated as a conflict",
+      "review": [
+        "conflicting units",
+        "unknown unit: *"
+      ]
+    },
+    {
+      "id": "R070_unit_conversion",
+      "priority": 70,
+      "name": "Exact rational unit conversion",
+      "condition": "default targets: concentration -> mg/L, loading -> g/m², temperature -> K, delta_temperature -> K; other metrics use a task-declared target [统一/归一/换算/规范(为|到|成|至) <unit>, 以/用 <unit> 表示, target unit: <unit>] when its dimension matches the source unit",
+      "effect": "rule_id = <metric>_<source_unit>; rules[rule_id] records the actual formula and exact-rational/binary64 precision; unit is the target spelling",
+      "review": [
+        "unknown unit: *",
+        "unit dimension mismatch",
+        "missing unit"
+      ]
+    },
+    {
+      "id": "R080_temperature_offset",
+      "priority": 80,
+      "name": "Absolute vs delta temperature",
+      "condition": "absolute temperature uses affine conversion via kelvin; delta_temperature uses the degree-size factor only (no 273.15 offset)",
+      "effect": "°C/°F/K and temperature differences convert consistently; offset is applied once",
+      "review": [
+        "unknown temperature unit"
+      ]
+    },
+    {
+      "id": "R090_dispersion_sd_se",
+      "priority": 90,
+      "name": "Dispersion conversion",
+      "condition": "sd follows the value scale; se is retained only in raw. If task states se is already in target units, se is not scaled; otherwise it follows the same scale as sd for comparison only",
+      "effect": "rows[].sd is converted; se is never written as sd; se participates in grouping when present",
+      "review": [
+        "conflicting dispersion",
+        "conflicting dispersion aliases"
+      ]
+    },
+    {
+      "id": "R100_allowed_bounds",
+      "priority": 100,
+      "name": "Allowed range validation",
+      "condition": "task declaration 允许[a,b] / 允许范围[a,b] / 有效范围[a,b]; supports single values, one-sided limits and ranges",
+      "effect": "values outside the allowed interval are retained and flagged; ordinary limits inside the interval are not flagged",
+      "review": [
+        "outside allowed range",
+        "invalid allowed range"
+      ]
+    },
+    {
+      "id": "R110_comparison_context",
+      "priority": 110,
+      "name": "Comparison context",
+      "condition": "same source (DOI URL prefix and ASCII case ignored), entity (declared aliases normalized; conflicting aliases ambiguous), metric, experiment, sample, condition; plus statistic, n, replicate, timepoint, ci_level and se when provided; source_id/table_id context follows the task table rule",
+      "effect": "only rows with complete matching context and known values enter duplicate/conflict checks; missing context is reviewed instead of guessed",
+      "review": [
+        "invalid entity or metric",
+        "conflicting entity aliases",
+        "invalid or conflicting publication identifiers",
+        "unresolved context: *"
+      ]
+    },
+    {
+      "id": "R120_duplicate_conflict_policy",
+      "priority": 120,
+      "name": "Relation policy driven by task text",
+      "condition": "exact same operator and same lower/upper/sd -> duplicate; same-op different endpoint or SD -> conflict when the task states 同 op/任一端点/端点或SD/标准差不同; same-measurement policy rejects strictly separated intervals; disjoint-only policy flags non-overlapping ranges",
+      "effect": "relations lists all identifiable unordered pairs [id,id,duplicate|conflict]; conflict endpoints are added to review; exact duplicates are not review items",
+      "review": [
+        "conflict endpoints"
+      ]
+    },
+    {
+      "id": "R130_review_status",
+      "priority": 130,
+      "name": "Review and status",
+      "condition": "review is a deduplicated id list in row order; status is partial when any review id exists or rows are empty, otherwise success",
+      "effect": "all anomalies require review; review_count equals len(review); status never hides partial data",
+      "review": []
+    },
+    {
+      "id": "R140_contract_mapping",
+      "priority": 140,
+      "name": "Dynamic output contract",
+      "condition": "output_contract may be a list of keys, a dict of key->type, or a delimiter string; keys are mapped by exact name, normalized alias table and semantic keywords; unknown keys are null and listed in unsupported_fields with status partial",
+      "effect": "all original contract keys are present; count fields row_count/review_count/source_count/relation_count/change_count are computed; 'result' is a summary object",
+      "review": [
+        "unsupported_fields"
+      ]
+    },
+    {
+      "id": "R150_json_output",
+      "priority": 150,
+      "name": "Deterministic JSON output",
+      "condition": "UTF-8 with BOM accepted on input; output uses ensure_ascii=False, allow_nan=False, indent=2; top-level failure emits a failed_result object instead of crashing",
+      "effect": "valid JSON always written to the requested output path; raw values remain byte/hash-safe",
+      "review": [
+        "error"
+      ]
+    }
+  ],
+  "field_aliases": {
+    "record_id": [
+      "record_no",
+      "record_key",
+      "uid",
+      "记录号"
+    ],
+    "source": [
+      "source_label",
+      "publication",
+      "reference",
+      "ref"
+    ],
+    "entity": [
+      "entity_name",
+      "analyte_name",
+      "chemical_name",
+      "material_name"
+    ],
+    "metric": [
+      "property_name",
+      "parameter",
+      "measure"
+    ],
+    "experiment_id": [
+      "experiment_code",
+      "experiment_no"
+    ],
+    "sample_id": [
+      "specimen_id",
+      "specimen_no"
+    ],
+    "condition": [
+      "condition_name",
+      "environment_condition"
+    ],
+    "sd": [
+      "sd_value",
+      "stddev"
+    ],
+    "se": [
+      "se_value",
+      "standard_error_value"
+    ],
+    "unit": [
+      "unit_name",
+      "unit_label",
+      "units_label"
+    ],
+    "value": [
+      "measured_value",
+      "measurement_value",
+      "numerical_value",
+      "测定值"
+    ],
+    "table_id": [
+      "table_name",
+      "table_label"
+    ]
+  },
+  "unit_aliases": {
+    "dag": "g"
+  },
+  "unit_families": {
+    "concentration": {
+      "default_target": "mg/L",
+      "dimension": [
+        1,
+        -3,
+        0,
+        0,
+        0
+      ],
+      "examples": [
+        "mg/L",
+        "g/L",
+        "μg/L",
+        "ng/mL",
+        "μg/mL",
+        "mg/mL",
+        "mol/L",
+        "mM",
+        "μM"
+      ]
+    },
+    "loading": {
+      "default_target": "g/m²",
+      "dimension": [
+        1,
+        -2,
+        0,
+        0,
+        0
+      ],
+      "examples": [
+        "g/m²",
+        "mg/cm²",
+        "μg/cm²",
+        "mg/m²",
+        "kg/m²"
+      ]
+    },
+    "temperature": {
+      "default_target": "K",
+      "dimension": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "examples": [
+        "K",
+        "°C",
+        "°F"
+      ],
+      "affine": true
+    },
+    "delta_temperature": {
+      "default_target": "K",
+      "dimension": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "examples": [
+        "K",
+        "°C",
+        "°F"
+      ],
+      "affine": false
+    },
+    "pressure": {
+      "dimension": [
+        1,
+        -1,
+        -2,
+        0,
+        0
+      ],
+      "examples": [
+        "Pa",
+        "kPa",
+        "MPa",
+        "bar",
+        "atm",
+        "mmHg",
+        "torr"
+      ]
+    },
+    "energy": {
+      "dimension": [
+        1,
+        2,
+        -2,
+        0,
+        0
+      ],
+      "examples": [
+        "J",
+        "kJ",
+        "cal",
+        "kcal",
+        "eV",
+        "Wh",
+        "kWh"
+      ]
+    },
+    "force": {
+      "dimension": [
+        1,
+        1,
+        -2,
+        0,
+        0
+      ],
+      "examples": [
+        "N",
+        "mN",
+        "kN"
+      ]
+    },
+    "power": {
+      "dimension": [
+        1,
+        2,
+        -3,
+        0,
+        0
+      ],
+      "examples": [
+        "W",
+        "mW",
+        "kW"
+      ]
+    },
+    "volume": {
+      "dimension": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ],
+      "examples": [
+        "L",
+        "mL",
+        "cm³",
+        "m³"
+      ]
+    },
+    "dimensionless": {
+      "dimension": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "examples": [
+        "1",
+        "%",
+        "fraction",
+        "ppm",
+        "ppb"
+      ]
+    }
+  },
+  "comparison_conditions": [
+    "statistic",
+    "n",
+    "replicate",
+    "timepoint",
+    "ci_level",
+    "se"
+  ],
+  "output_contract_aliases": {
+    "rows": [
+      "rows",
+      "cleaned_records",
+      "records",
+      "tidy_records",
+      "clean_records",
+      "standardized_records"
+    ],
+    "changes": [
+      "changes",
+      "change_log",
+      "audit",
+      "audit_log",
+      "change_records",
+      "modifications"
+    ],
+    "review": [
+      "review",
+      "review_queue",
+      "pending",
+      "manual_review",
+      "issues",
+      "quarantine"
+    ],
+    "relations": [
+      "relations",
+      "dedup",
+      "duplicates",
+      "duplicate_suggestions",
+      "conflicts"
+    ],
+    "rules": [
+      "rules",
+      "formulas",
+      "conversions"
+    ],
+    "sources": [
+      "sources",
+      "references",
+      "citations"
+    ],
+    "summary": [
+      "result",
+      "summary",
+      "report",
+      "overview"
+    ]
+  },
+  "maintenance": {
+    "selftest": "python3 selftest.py",
+    "extend_units": "Add a base unit to UNIT_BASES in clean.py or an extra_units entry here with dim/factor/prefixable; rerun selftest.py",
+    "extend_fields": "Add canonical->alias list under field_aliases here (merged at startup) and cover it in tests/cases.json",
+    "golden_rule": "Do not change local fixed-case rows unless measurement comparison shows no regression; official score is only from playground submit receipt and final score"
+  }
+}

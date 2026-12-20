@@ -1,0 +1,529 @@
+{
+  "cases": [
+    {
+      "name": "three_families",
+      "bom": true,
+      "task": "浓度统一 mg/L，面载量统一 g/m²，温度统一 K，允许[0,1000]。同运算符且端点完全相同的重复抽取也列 duplicate。",
+      "input": {
+        "case_id": "three_families",
+        "output_contract": [
+          "case_id",
+          "rows",
+          "changes",
+          "relations",
+          "review",
+          "rules",
+          "sources",
+          "status",
+          "uncertainty"
+        ],
+        "records": [
+          {
+            "record_id": "r1",
+            "source": "10.1234/demo",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1",
+            "unit": "g/L"
+          },
+          {
+            "record_id": "r2",
+            "source": "https://doi.org/10.1234/DEMO",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1000",
+            "unit": "mg/L"
+          },
+          {
+            "record_id": "r3",
+            "source": "10.1234/demo",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "ND",
+            "unit": "µg/L"
+          },
+          {
+            "record_id": "r4",
+            "source": "10.1234/demo",
+            "entity": "Co",
+            "metric": "loading",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1–2",
+            "unit": "mg/cm²"
+          },
+          {
+            "record_id": "r5",
+            "source": "10.1234/demo",
+            "entity": "Ni",
+            "metric": "temperature",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "25",
+            "unit": "°C"
+          },
+          {
+            "record_id": "r6",
+            "source": "10.1234/demo",
+            "entity": "Ni",
+            "metric": "temperature",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "25.5",
+            "unit": "°C"
+          },
+          {
+            "record_id": "r7",
+            "source": "10.1234/demo",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "2",
+            "unit": "furlong/L"
+          }
+        ]
+      },
+      "expect": {
+        "status": "partial",
+        "review": [
+          "r3",
+          "r5",
+          "r6",
+          "r7"
+        ],
+        "relations": [
+          [
+            "r1",
+            "r2",
+            "duplicate"
+          ],
+          [
+            "r5",
+            "r6",
+            "conflict"
+          ]
+        ],
+        "rows": {
+          "r1": {
+            "op": "=",
+            "value": 1000.0,
+            "high": null,
+            "sd": null,
+            "unit": "mg/L",
+            "metric": "concentration"
+          },
+          "r2": {
+            "op": "=",
+            "value": 1000.0,
+            "high": null,
+            "sd": null,
+            "unit": "mg/L",
+            "metric": "concentration"
+          },
+          "r3": {
+            "op": "ND",
+            "value": null,
+            "high": null,
+            "sd": null,
+            "unit": "mg/L",
+            "metric": "concentration"
+          },
+          "r4": {
+            "op": "range",
+            "value": 10.0,
+            "high": 20.0,
+            "sd": null,
+            "unit": "g/m²",
+            "metric": "loading"
+          },
+          "r5": {
+            "op": "=",
+            "value": 298.15,
+            "high": null,
+            "sd": null,
+            "unit": "K",
+            "metric": "temperature"
+          },
+          "r6": {
+            "op": "=",
+            "value": 298.65,
+            "high": null,
+            "sd": null,
+            "unit": "K",
+            "metric": "temperature"
+          },
+          "r7": {
+            "op": "unknown",
+            "value": null,
+            "high": null,
+            "sd": null,
+            "unit": "furlong/L",
+            "metric": "concentration"
+          }
+        }
+      }
+    },
+    {
+      "name": "task_rules",
+      "task": "浓度统一 mg/L。",
+      "task_md": "只比较同 op 的已知结果，任一端点或 SD 不同即 conflict。review_count 为 review 中的记录数。se（已按目标单位表示）是额外比较条件，仅保留在 raw，不将 se 写作 sd。",
+      "input": {
+        "case_id": "task_rules",
+        "output_contract": [
+          "case_id",
+          "rows",
+          "changes",
+          "rules",
+          "relations",
+          "review",
+          "status",
+          "sources",
+          "uncertainty",
+          "review_count",
+          "row_count"
+        ],
+        "records": [
+          {
+            "record_id": "a",
+            "source": "10.1234/x",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "读数": "1–2",
+            "量纲": "mg L-1",
+            "se": "0.01"
+          },
+          {
+            "record_id": "b",
+            "source": "https://doi.org/10.1234/X",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1–3",
+            "unit": "mg/L",
+            "se": "0.01"
+          },
+          {
+            "record_id": "c",
+            "source": "10.1234/x",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1–2",
+            "unit": "mg/L",
+            "se": "0.01"
+          },
+          {
+            "record_id": "d",
+            "source": "10.1234/x",
+            "entity": "Pb",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1–2",
+            "unit": "mg/L",
+            "se": "0.02"
+          }
+        ]
+      },
+      "expect": {
+        "status": "partial",
+        "review": [
+          "a",
+          "b",
+          "c"
+        ],
+        "review_count": 3,
+        "row_count": 4,
+        "relations": [
+          [
+            "a",
+            "b",
+            "conflict"
+          ],
+          [
+            "a",
+            "c",
+            "duplicate"
+          ],
+          [
+            "b",
+            "c",
+            "conflict"
+          ]
+        ],
+        "rows": {
+          "a": {
+            "op": "range",
+            "value": 1.0,
+            "high": 2.0,
+            "sd": null,
+            "unit": "mg/L",
+            "metric": "concentration"
+          },
+          "b": {
+            "op": "range",
+            "value": 1.0,
+            "high": 3.0,
+            "sd": null,
+            "unit": "mg/L",
+            "metric": "concentration"
+          },
+          "c": {
+            "op": "range",
+            "value": 1.0,
+            "high": 2.0,
+            "sd": null,
+            "unit": "mg/L",
+            "metric": "concentration"
+          },
+          "d": {
+            "op": "range",
+            "value": 1.0,
+            "high": 2.0,
+            "sd": null,
+            "unit": "mg/L",
+            "metric": "concentration"
+          }
+        }
+      }
+    },
+    {
+      "name": "general_units",
+      "task": "压力统一 kPa，能量统一 J/mol，密度统一 kg/m³，体积统一 L，黏度统一 Pa·s。",
+      "input": {
+        "case_id": "general_units",
+        "output_contract": [
+          "case_id",
+          "rows",
+          "changes",
+          "relations",
+          "review",
+          "rules",
+          "sources",
+          "status",
+          "uncertainty"
+        ],
+        "records": [
+          {
+            "record_id": "p1",
+            "source": "10.1234/g",
+            "entity": "A",
+            "metric": "pressure",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "T1",
+            "value": "1.5",
+            "unit": "MPa"
+          },
+          {
+            "record_id": "e1",
+            "source": "10.1234/g",
+            "entity": "B",
+            "metric": "energy",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "T1",
+            "value": "2.5",
+            "unit": "kJ/mol"
+          },
+          {
+            "record_id": "d1",
+            "source": "10.1234/g",
+            "entity": "C",
+            "metric": "density",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "T1",
+            "value": "1.2",
+            "unit": "g/cm³"
+          },
+          {
+            "record_id": "v1",
+            "source": "10.1234/g",
+            "entity": "D",
+            "metric": "volume",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "T1",
+            "value": "250",
+            "unit": "mL"
+          },
+          {
+            "record_id": "v2",
+            "source": "10.1234/g",
+            "entity": "E",
+            "metric": "viscosity",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "T1",
+            "value": "3000",
+            "unit": "mPa·s"
+          }
+        ]
+      },
+      "expect": {
+        "status": "success",
+        "review": [],
+        "relations": [],
+        "rows": {
+          "p1": {
+            "op": "=",
+            "value": 1500.0,
+            "unit": "kPa",
+            "metric": "pressure"
+          },
+          "e1": {
+            "op": "=",
+            "value": 2500.0,
+            "unit": "J/mol",
+            "metric": "energy"
+          },
+          "d1": {
+            "op": "=",
+            "value": 1200.0,
+            "unit": "kg/m³",
+            "metric": "density"
+          },
+          "v1": {
+            "op": "=",
+            "value": 0.25,
+            "unit": "L",
+            "metric": "volume"
+          },
+          "v2": {
+            "op": "=",
+            "value": 3.0,
+            "unit": "Pa·s",
+            "metric": "viscosity"
+          }
+        }
+      }
+    },
+    {
+      "name": "formats_and_contract",
+      "task": "允许使用逗号小数。浓度统一 mg/L。",
+      "input": {
+        "case_id": "formats",
+        "output_contract": {
+          "tidy_records": "array",
+          "audit_log": "array",
+          "pending": "array",
+          "summary": "object",
+          "relation_count": "number",
+          "review_count": "number"
+        },
+        "records": [
+          {
+            "record_id": "a",
+            "source": "10.1234/f1",
+            "entity": "A",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1,5 ± 0,1",
+            "unit": "mg/L"
+          },
+          {
+            "record_id": "b",
+            "source": "10.1234/f2",
+            "entity": "B",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "1.2×10⁻³",
+            "unit": "g/L"
+          },
+          {
+            "record_id": "c",
+            "source": "10.1234/f3",
+            "entity": "C",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": "—",
+            "unit": "mg/L"
+          },
+          {
+            "record_id": "d",
+            "source": "10.1234/f4",
+            "entity": "D",
+            "metric": "concentration",
+            "experiment_id": "E1",
+            "sample_id": "S1",
+            "condition": "pH 7",
+            "value": true,
+            "unit": "mg/L"
+          }
+        ]
+      },
+      "expect": {
+        "status": "partial",
+        "review": [
+          "c",
+          "d"
+        ],
+        "relations": [],
+        "rows": {
+          "a": {
+            "op": "=",
+            "value": 1.5,
+            "sd": 0.1,
+            "unit": "mg/L"
+          },
+          "b": {
+            "op": "=",
+            "value": 1.2,
+            "sd": null,
+            "unit": "mg/L"
+          },
+          "c": {
+            "op": "missing",
+            "value": null,
+            "unit": "mg/L"
+          },
+          "d": {
+            "op": "unknown",
+            "value": null,
+            "unit": "mg/L"
+          }
+        },
+        "contract_keys": [
+          "tidy_records",
+          "audit_log",
+          "pending",
+          "summary",
+          "relation_count",
+          "review_count"
+        ],
+        "review_count": 2,
+        "relation_count": 0,
+        "summary_status": "partial"
+      }
+    }
+  ]
+}
