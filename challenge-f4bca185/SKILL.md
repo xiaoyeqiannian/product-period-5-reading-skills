@@ -6,7 +6,7 @@ description: 将文献抽取长表中的浓度、面载量、温度与温差转�
 运行 python3 /skills/weekly-skill/clean.py /input/case.json /app/work/draft.json （本地替换为实际绝对路径）。核对 raw、来源、上下界、统计量及 review，再按输入契约补全或映射输出。在 /app/work 下工作。unsupported_fields 中列出的字段以 null 标记，必须依据材料和契约逐项计算或填写，完成后移除已解决项。source_count 是去掉 DOI 链接前缀、忽略大小写与首尾空白后的非空来源数，若题目另有定义按题目重算。最终将结果写入 /app/output/result.json，其他交付物也放入 /app/output。重新读取最终文件，逐一比对原 case_id 的值及类型、契约字段、类型和行身份。未解决项保持 partial 并说明原因，不能把空占位当成完成。无依据时说明局限。不得删除原始冲突行。
 
 ## 字段和复核
-Python 3.9+，仅用标准库。若需预处理，在可写目录另存映射后的 JSON，以它替换命令中的输入路径。原始列仍保留。数值可用 value、val、result、读数、数值，单位可用 unit、单位、量纲。忽略空别名，非空写法冲突则交给复核。逗号小数或千分位须在 task 中指明。单位表见 clean.py 的 units，仅添加有依据的同量纲比例，温度偏移另行处理。
+Python 3.9+，仅用标准库。若需预处理，在可写目录另存映射后的 JSON，以它替换命令中的输入路径。原始列仍保留。脚本直接识别常见字段别名（如 id/record_id、paper/source、analyte/entity、property/metric、val/value、units/unit）以及 output_contract 中的 cleaned_records、change_log、review_queue、audit、pending、result 等契约键；别名值冲突时进入复核并阻止配对。数值可用 value、val、result、读数、数值，单位可用 unit、units、单位、量纲。忽略空别名，非空写法冲突则交给复核。逗号小数或千分位须在 task 中指明。单位表见 clean.py 的 units，仅添加有依据的同量纲比例，温度偏移另行处理。
 对规范单位下的闭区间，在 task 中写“允许[0,20]”并替换边界。一批仅适用一套范围，混合指标须分批。单侧界限仅在确定越界时复核。双端区间默认任一端越界即复核，range_policy 设为 disjoint 时仅在无交集时复核。
 按来源、实体、指标、实验、样本、条件分组，区分 statistic、n、replicate、timepoint、ci_level 和换算后的 se。sd 和 se 与读数同单位，均只乘比例。缺失身份不配对，relations 仅作建议。检查 rows 的 raw 与输入逐行相等，changes 的 rule_id 均能在 rules 查到，review 和 rows 的长度与契约要求的计数一致。
 
@@ -16,7 +16,7 @@ Python 3.9+，仅用标准库。若需预处理，在可写目录另存映射后
 
 映射时将论文编号和 DOI 分别保留为 paper_id 和 doi。配对须同时匹配 source、区分大小写的 paper_id 和去前缀的小写 doi。source_count 只统计 source 标签。source 为 DOI 且与 doi 不一致时，保留读数并复核，禁止配对。
 
-另有来源编号或表号时，分别映射到 source_id 和 table_id。两行对应编号须同类型且逐字相等，单边缺失时不配对。双方均缺失或为 null 时沿用其他身份字段。编号只接受非空字符串或整数。跨表重复刊载须回看原文确认。
+另有来源编号或表号时，分别映射到 source_id 和 table_id。两行对应编号须同类型且逐字相等，单边缺失时不配对。表号默认只作定位，不切断重复关系；仅当 task 明确要求“同表号”比较时才纳入分组键。跨表重复刊载须回看原文确认。
 
 实验与样本编号接受非空文本或整数（含 0）。条件可用非空文本、数字或由它们组成的非空对象和数组。对象忽略键序，数组保留顺序。空容器、空白键、缺值或布尔值使条件无法确认，保留读数并复核，不配对。
 

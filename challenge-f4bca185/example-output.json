@@ -1,0 +1,76 @@
+{
+  "_example_note": "Synthetic interface example only; not an official case result or platform score.",
+  "case_id": "demo",
+  "rows": [
+    {
+      "id": "a",
+      "raw": {
+        "record_id": "a",
+        "entity": "oxide",
+        "experiment_id": "E1",
+        "sample_id": "S1",
+        "condition": "dry",
+        "source": "demo table 1",
+        "metric": "loading",
+        "value": ">2",
+        "unit": "mg/cm²"
+      },
+      "entity": "oxide",
+      "metric": "loading",
+      "unit": "g/m²",
+      "op": ">",
+      "value": 20.0,
+      "high": null,
+      "sd": null
+    },
+    {
+      "id": "b",
+      "raw": {
+        "record_id": "b",
+        "entity": "oxide",
+        "experiment_id": "E1",
+        "sample_id": "S1",
+        "condition": "dry",
+        "source": "demo table 1",
+        "metric": "loading",
+        "value": "≥2",
+        "unit": "mg/cm²"
+      },
+      "entity": "oxide",
+      "metric": "loading",
+      "unit": "g/m²",
+      "op": "≥",
+      "value": 20.0,
+      "high": null,
+      "sd": null
+    }
+  ],
+  "changes": [
+    {
+      "id": "a",
+      "rule_id": "loading_mg/cm²",
+      "reasons": [
+        "outside allowed range"
+      ]
+    },
+    {
+      "id": "b",
+      "rule_id": "loading_mg/cm²",
+      "reasons": []
+    }
+  ],
+  "relations": [],
+  "sources": [
+    "demo table 1"
+  ],
+  "rules": {
+    "loading_mg/cm²": "mg/cm² → g/m²: (x−0)×10+0, SD×10. Exact rational comparison, binary64 export."
+  },
+  "review": [
+    "a"
+  ],
+  "status": "partial",
+  "uncertainty": "Disjoint readings require review. Overlap alone does not imply duplication. No imputation or cross-dimensional inference.",
+  "row_count": 2,
+  "review_count": 1
+}
