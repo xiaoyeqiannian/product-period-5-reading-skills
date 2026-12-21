@@ -22,7 +22,7 @@ def read(q):
     norm = q['norm']
     if any(type(v) not in (float,int) or not math.isfinite(v) for v in (lo,hi)) or lo==hi:
         raise ValueError('invalid limits')
-    if norm not in ('linear','log10') or norm=='log10' and min(lo,hi)<=0:
+    if norm not in ('linear','log10','twoslope') or norm=='log10' and min(lo,hi)<=0:
         raise ValueError('invalid norm')
     if q.get('masked',False) is not False:
         raise ValueError('masked')
@@ -32,6 +32,16 @@ def read(q):
     if len(ramp)<2 or len(hits)!=1:
         raise ValueError('missing or ambiguous color')
     t = hits[0]/(len(ramp)-1)
+    if norm=='twoslope':
+        center = q['center']
+        if (type(center) not in (int,float) or not math.isfinite(center)
+                or not min(lo,hi)<center<max(lo,hi)):
+            raise ValueError('invalid center')
+        if len(ramp)%2==0:
+            raise ValueError('odd sample count required for exact midpoint')
+        if t<=0.5:
+            return (1-2*t)*lo+2*t*center
+        return (2-2*t)*center+(2*t-1)*hi
     if norm=='log10':
         return 10**((1-t)*math.log10(lo)+t*math.log10(hi))
     return (1-t)*lo+t*hi

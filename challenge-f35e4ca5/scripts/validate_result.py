@@ -6,7 +6,8 @@ Read-only. Uses only the Python 3 standard library. Exit codes:
   1  fail (defects found; each is printed with a stable name)
   2  usage error (bad arguments / unreadable inputs)
 
-It does NOT score science; it verifies the deliverable respects the
+For top-level answers check ordered slots, declared fields, sources and CSV rows.
+It does NOT score science. For nested results it checks the
 output_contract: case_id present as an exact string matching the case, the five
 top-level fields present, status within the allowed enum, every supplied-scope
 object covered exactly once with no objects outside the supplied scope, every
@@ -17,6 +18,10 @@ Optional check `--case /input/case.json` enables cross-checking case_id and
 the supplied scope (required_actual_image_files / required_literal_source_table_ids).
 """
 import argparse
+import csv
+import math
+import re
+from pathlib import Path
 import json
 import os
 import sys
@@ -58,6 +63,8 @@ def find_scope(case):
 def scope_lists(scope):
     images = scope.get("required_actual_image_files")
     if images is None:
+        images = scope.get("required_image_ids")
+    if images is None:
         images = scope.get("required_images")
     tables = scope.get("required_literal_source_table_ids")
     if tables is None:
@@ -65,7 +72,96 @@ def scope_lists(scope):
     return list(images or []), list(tables or [])
 
 
-def check_questions(ids, answers, claims, sources):
+def present(v):
+    if isinstance(v, str):
+        return bool(v.strip())
+    if isinstance(v, (list, dict)):
+        return any(present(x) for x in (v.values() if isinstance(v, dict) else v))
+    return v is not None and (type(v) != float or math.isfinite(v))
+
+
+def check_ordered(case, result, root):
+    contract = case["output_contract"]
+    images, tables = scope_lists(find_scope(case) or {})
+    status = result.get("status")
+    if status == "partial" and "limitations" in contract and not present(result.get("limitations")):
+        fail("partial_limits_missing", "describe unresolved parts")
+    if contract.get("status") == "answered or partial" and status not in ("answered", "partial"):
+        fail("status_invalid", repr(status))
+    answers = result.get("answers")
+    if not isinstance(answers, list) or not answers:
+        fail("answers_empty", "expected nonempty array")
+        answers = []
+    questions = case.get("questions", case.get("question_ids"))
+    if isinstance(questions, list) and len(answers) != len(questions):
+        fail("question_count", f"expected {len(questions)}, got {len(answers)}")
+    # Read explicit object keys from an inline {key:description, key} template.
+    template = re.search(r"\{([^{}]+)\}", str(contract["answers"]))
+    fields = set()
+    if template:
+        for part in template[1].split(","):
+            key = part.partition(":")[0].strip()
+            if key.isidentifier():
+                fields.add(key)
+    seen = set()
+    for i, a in enumerate(answers):
+        if not isinstance(a, dict) or not a:
+            fail("answer_invalid", str(i))
+            continue
+        for key in sorted(fields - a.keys()):
+            fail("answer_missing_field", f"answers[{i}].{key}")
+        if "value" in fields and type(a.get("value")) not in (str, int, float):
+            fail("answer_invalid_value", str(i))
+        for key in ("value", "source", "locator", "reason"):
+            if key in a and not present(a[key]):
+                fail("answer_empty_field", f"answers[{i}].{key}")
+        src = a.get("source")
+        if "source" in fields and (images or tables):
+            if src not in images + tables:
+                fail("answer_source_unknown", f"answers[{i}] {src!r}")
+            else:
+                seen.add(src)
+        if src in images and type(a.get("value")) in (int, float) and "uncertainty" in fields:
+            u = a.get("uncertainty")
+            if type(u) not in (int, float) or not present(u) or u < 0:
+                fail("reading_error_invalid", str(i))
+    # An optional nested inventory must not contradict the primary answers.
+    nested = result.get("result")
+    if isinstance(nested, dict) and isinstance(nested.get("scope"), dict):
+        coverage = nested["scope"].get("coverage", [])
+        if not isinstance(coverage, list) or any(x not in coverage for x in images + tables):
+            fail("coverage_missing", "nested inventory incomplete")
+        if images and "figures" in nested and not present(nested["figures"]):
+            fail("figures_empty", "nested figures missing")
+    if "source" in fields:
+        for image in images:
+            if image not in seen:
+                fail("coverage_missing", str(image))
+    if tables and "tables" in contract:
+        rows = result.get("tables")
+        if not present(rows):
+            fail("tables_empty", "required original tables")
+        if "all CSV rows" in str(contract["tables"]):
+            expected = []
+            for name in tables:
+                path = (root / name).resolve()
+                if path.parent != root or path.suffix.lower() != ".csv":
+                    fail("table_path_invalid", name)
+                    continue
+                try:
+                    with path.open(encoding="utf-8-sig", newline="") as f:
+                        expected.extend(csv.reader(f))
+                except (OSError, UnicodeError, csv.Error) as exc:
+                    fail("table_unreadable", str(exc))
+            if rows != expected:
+                fail("table_mismatch", "check header, row order and literal cells")
+    print(json.dumps(dict(status="fail" if problems else "pass", problems=problems,
+                          counts=dict(answers=len(answers), figures=len(seen.intersection(images)),
+                                      tables=len(tables)))))
+    return int(bool(problems))
+
+
+def check_questions(ids, answers, claims, sources, missing_fatal=True):
     def nonempty(value):
         return isinstance(value, str) and bool(value.strip())
 
@@ -103,11 +199,11 @@ def check_questions(ids, answers, claims, sources):
                 or source not in sources or claims[idx].get("source_id") != source):
             fail("question_evidence_dangling", q)
     for q in ids:
-        if q not in seen:
+        if q not in seen and missing_fatal:
             fail("question_missing", q)
 
 
-def check_cells(case, result, claims):
+def check_cells(case, result, claims, skip_refusals=False):
     targets = case.get("question_cells")
     ids = case.get("question_ids")
     if (not isinstance(targets, dict) or not isinstance(ids, list)
@@ -117,6 +213,8 @@ def check_cells(case, result, claims):
     for a in result["answers"]:
         if not isinstance(a, dict) or not isinstance(a.get("question_id"), str):
             continue  # already reported by check_questions
+        if skip_refusals and a.get("status") == "insufficient_evidence":
+            continue  # auto mode: refusal answers are not cell references
         q = a["question_id"]
         target = targets.get(q)
         if not isinstance(target, dict):
@@ -202,14 +300,22 @@ def main():
                     fail("case_id_mismatch",
                          f"result={raw_case_id!r} vs case={expected_case_id!r}")
 
-    # five top-level fields
-    for field in ("case_id", "status", "result", "claims", "uncertainties"):
+    contract = case.get("output_contract") if isinstance(case, dict) else None
+    if not isinstance(contract, dict):
+        contract = {}
+    flat = "answers" in contract and "result" not in contract
+    required = ("case_id", "status") if flat else ("case_id", "status", "result", "claims", "uncertainties")
+    for field in dict.fromkeys((*required, *contract)):
         if field not in result:
             fail("missing_top_level_field", field)
 
     status = result.get("status")
-    if status not in ALLOWED_STATUS:
+    if not isinstance(status, str) or status not in ALLOWED_STATUS:
         fail("status_invalid", f"status={status!r} not in {sorted(ALLOWED_STATUS)}")
+    if flat:
+        if args.check_questions or args.check_cells:
+            fail("nested_checks_only", "explicit claim checks require nested result")
+        return check_ordered(case, result, Path(args.case).resolve().parent)
 
     manifest_ids = []
     coverage_ids = []
@@ -296,16 +402,24 @@ def main():
     elif "claims" in result:
         fail("claims_not_list", "claims must be a list")
 
-    if args.check_questions or args.check_cells:
+    explicit_question = args.check_questions or args.check_cells
+    auto_question = (not explicit_question and isinstance(case, dict)
+                     and ("question_ids" in case or "question_cells" in case))
+    auto_cells = (not explicit_question and isinstance(case, dict)
+                  and "question_cells" in case)
+
+    if explicit_question or auto_question:
         ids = case.get("question_ids") if isinstance(case, dict) else None
         answers = r.get("answers") if isinstance(r, dict) else None
+        missing_fatal = True if explicit_question else status == "answered"
         check_questions(ids, answers if isinstance(answers, list) else [],
-                        claims if isinstance(claims, list) else [], set(manifest_ids))
+                        claims if isinstance(claims, list) else [], set(manifest_ids),
+                        missing_fatal=missing_fatal)
 
-    if args.check_cells:
+    if args.check_cells or auto_cells:
         if (isinstance(case, dict) and isinstance(r, dict) and isinstance(claims, list)
                 and isinstance(r.get("tables"), list) and isinstance(r.get("answers"), list)):
-            check_cells(case, r, claims)
+            check_cells(case, r, claims, skip_refusals=auto_cells)
         else:
             fail("question_cell_mapping", "missing inputs")
     print(json.dumps(

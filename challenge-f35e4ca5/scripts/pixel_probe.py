@@ -4,8 +4,10 @@
 Reads a JSON request with `image` (path) and optional half-open `roi`
 `[x_min, y_min, x_max, y_max)` (default: whole image).  Detects long,
 achromatic dark lines as axis-spine candidates, short perpendicular dark runs
-attached to those spines as tick marks (classified major/minor by length),
-the most frequent opaque foreground colours, and a plot-area candidate derived
+attached to those spines as tick marks (classified major/minor by length;
+`tick_direction="in"` scans short runs inward from the inner spine edge for
+inward-pointing ticks, default "out" is unchanged), the most frequent opaque
+foreground colours, and a plot-area candidate derived
 from the outer spine lines.  Every coordinate is a zero-based image pixel
 index (pixel (x, y) centre is (x, y), x increases right, y increases down);
 `plot_bbox` is the spine-centre rectangle `[left, top, right, bottom]` in those
@@ -205,10 +207,15 @@ def find_lines(mask, weight, roi_w, roi_h, orientation, min_fraction):
     return lines
 
 
-def scan_vertical_ticks(line, side, mask, roi_w, roi_h, max_len, min_len, context=None):
+def scan_vertical_ticks(line, side, mask, roi_w, roi_h, max_len, min_len,
+                        context=None, inward=False, span_limit=None, line_totals=None):
     edge = line["edge"]
-    start_x = edge[0] - 1 if side == "left" else edge[1] + 1
-    step = -1 if side == "left" else 1
+    if inward:
+        start_x = edge[1] + 1 if side == "left" else edge[0] - 1
+        step = 1 if side == "left" else -1
+    else:
+        start_x = edge[0] - 1 if side == "left" else edge[1] + 1
+        step = -1 if side == "left" else 1
     y0 = int(round(line["span"][0]))
     y1 = int(round(line["span"][1]))
     hits = []
@@ -232,15 +239,26 @@ def scan_vertical_ticks(line, side, mask, roi_w, roi_h, max_len, min_len, contex
                 continue
         elif mask[y][end]:
             continue
+        if inward and span_limit is not None and length >= span_limit:
+            continue
+        if inward and line_totals is not None:
+            total = line_totals[y]
+            if total > max(2 * length + 4, length + 8):
+                continue
         if length >= min_len:
             hits.append((y, length, outside))
     return group_ticks(hits)
 
 
-def scan_horizontal_ticks(line, side, mask, roi_w, roi_h, max_len, min_len, context=None):
+def scan_horizontal_ticks(line, side, mask, roi_w, roi_h, max_len, min_len,
+                          context=None, inward=False, span_limit=None, line_totals=None):
     edge = line["edge"]
-    start_y = edge[0] - 1 if side == "top" else edge[1] + 1
-    step = -1 if side == "top" else 1
+    if inward:
+        start_y = edge[1] + 1 if side == "top" else edge[0] - 1
+        step = 1 if side == "top" else -1
+    else:
+        start_y = edge[0] - 1 if side == "top" else edge[1] + 1
+        step = -1 if side == "top" else 1
     x0 = int(round(line["span"][0]))
     x1 = int(round(line["span"][1]))
     hits = []
@@ -264,6 +282,12 @@ def scan_horizontal_ticks(line, side, mask, roi_w, roi_h, max_len, min_len, cont
                 continue
         elif mask[end][x]:
             continue
+        if inward and span_limit is not None and length >= span_limit:
+            continue
+        if inward and line_totals is not None:
+            total = line_totals[x]
+            if total > max(2 * length + 4, length + 8):
+                continue
         if length >= min_len:
             hits.append((x, length, outside))
     return group_ticks(hits)
@@ -385,6 +409,12 @@ def analyze(request, request_path):
     use_context = request.get("tick_context", False)
     if not isinstance(use_context, bool):
         raise ProbeRefusal("tick_context must be boolean")
+    tick_direction = request.get("tick_direction", "out")
+    if tick_direction not in ("out", "in"):
+        raise ProbeRefusal("tick_direction must be 'out' or 'in'")
+    if tick_direction == "in" and use_context:
+        raise ProbeRefusal("tick_context is only supported for tick_direction='out'")
+    inward = tick_direction == "in"
 
     def outside_pixel(x, y):
         x, y = x + x0, y + y0
@@ -481,6 +511,26 @@ def analyze(request, request_path):
     ticks = {side: {"spine_position": None, "major": [], "minor": []}
              for side in ("left", "right", "top", "bottom")}
 
+    inward_vertical_span = None
+    inward_row_totals = None
+    if len(vertical) >= 2:
+        inner_left = vertical[0]["edge"][1] + 1
+        inner_right = vertical[-1]["edge"][0] - 1
+        if inner_right >= inner_left:
+            inward_vertical_span = inner_right - inner_left + 1
+            inward_row_totals = [
+                sum(mask[y][inner_left:inner_right + 1]) for y in range(roi_h)]
+    inward_horizontal_span = None
+    inward_col_totals = None
+    if len(horizontal) >= 2:
+        inner_top = horizontal[0]["edge"][1] + 1
+        inner_bottom = horizontal[-1]["edge"][0] - 1
+        if inner_bottom >= inner_top:
+            inward_horizontal_span = inner_bottom - inner_top + 1
+            inward_col_totals = [
+                sum(mask[y][x] for y in range(inner_top, inner_bottom + 1))
+                for x in range(roi_w)]
+
     for line in vertical:
         side = None
         if x_left is not None and x_right is not None:
@@ -492,8 +542,10 @@ def analyze(request, request_path):
             side = "left"
         if side is None:
             continue
-        found = scan_vertical_ticks(line, side, mask, roi_w, roi_h,
-                                    max_tick_length, min_tick_length, outside_pixel if use_context else None)
+        found = scan_vertical_ticks(
+            line, side, mask, roi_w, roi_h, max_tick_length, min_tick_length,
+            outside_pixel if use_context else None, inward, inward_vertical_span,
+            inward_row_totals if inward else None)
         if not found and ticks[side]["spine_position"] is not None:
             continue
         if found or ticks[side]["spine_position"] is None:
@@ -513,8 +565,10 @@ def analyze(request, request_path):
             side = "top"
         if side is None:
             continue
-        found = scan_horizontal_ticks(line, side, mask, roi_w, roi_h,
-                                      max_tick_length, min_tick_length, outside_pixel if use_context else None)
+        found = scan_horizontal_ticks(
+            line, side, mask, roi_w, roi_h, max_tick_length, min_tick_length,
+            outside_pixel if use_context else None, inward, inward_horizontal_span,
+            inward_col_totals if inward else None)
         if not found and ticks[side]["spine_position"] is not None:
             continue
         if found or ticks[side]["spine_position"] is None:
@@ -629,6 +683,15 @@ def analyze(request, request_path):
         "reason": reason,
         "uncertainties": list(UNCERTAINTIES),
     }
+    if "tick_direction" in request:
+        payload["tick_direction"] = tick_direction
+        if inward:
+            payload["uncertainties"].append(
+                "Inward ticks are scanned from the inner spine edge into the "
+                "plot; short dark neutral runs are ticks, while full-span grid "
+                "lines and dark data strokes are excluded only by run length, "
+                "neutrality and span heuristics."
+            )
     if labeled_ticks is not None:
         payload["labeled_ticks"] = labeled_ticks
         payload["uncertainties"].append(

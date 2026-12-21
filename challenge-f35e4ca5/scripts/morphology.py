@@ -194,7 +194,42 @@ def parse_scales(raw):
     return scales
 
 
-def build_components(mask, connectivity, roi):
+HOLE_FIELDS = ["hole_count", "hole_area_px", "filled_area_px",
+               "hole_area_physical", "filled_area_physical"]
+
+
+def enclosed_background(region, mask, bbox, connectivity):
+    """Flood background with connectivity complementary to the object."""
+    left, top, right, bottom = bbox
+    unseen = {(x, y) for y in range(top, bottom + 1)
+              for x in range(left, right + 1)}
+    unseen.difference_update(region)
+    steps = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+    if connectivity == 4:
+        steps.extend([(1, 1), (-1, 1), (1, -1), (-1, -1)])
+    count = area = 0
+    while unseen:
+        stack = [unseen.pop()]
+        exterior = False
+        size = 0
+        while stack:
+            x, y = stack.pop()
+            if x in (left, right) or y in (top, bottom):
+                exterior = True
+            if (x, y) not in mask:
+                size += 1
+            for dx, dy in steps:
+                point = x + dx, y + dy
+                if point in unseen:
+                    unseen.remove(point)
+                    stack.append(point)
+        if not exterior and size:
+            count += 1
+            area += size
+    return count, area
+
+
+def build_components(mask, connectivity, roi, measure_holes=False):
     x0, y0, x1, y1 = roi
     remaining = set(mask)
     components = []
@@ -228,6 +263,10 @@ def build_components(mask, connectivity, roi):
             "touches_roi_edge": (x_min == x0 or y_min == y0
                                  or x_max == x1 - 1 or y_max == y1 - 1),
         })
+        obj = components[-1]
+        if measure_holes and not obj["touches_roi_edge"]:
+            count, area = enclosed_background(region, mask, obj["bbox_px"], connectivity)
+            obj.update(hole_count=count, hole_area_px=area, filled_area_px=len(region)+area)
     components.sort(key=lambda c: (c["bbox_px"][1], c["bbox_px"][0], -c["area_px"]))
     return components
 
@@ -237,7 +276,8 @@ def write_outputs(output_dir, payload):
     (output_dir / "morphology.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     with (output_dir / "morphology.csv").open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
+        extra = HOLE_FIELDS if payload.get("measure_holes") else []
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS + extra)
         writer.writeheader()
         for item in payload.get("objects", []):
             bbox = item["bbox_px"]
@@ -255,6 +295,7 @@ def write_outputs(output_dir, payload):
                 "equivalent_diameter_physical": item.get("equivalent_diameter_physical"),
                 "physical_unit": item.get("physical_unit"),
             }
+            row.update({k: item[k] for k in extra})
             writer.writerow(row)
 
 
@@ -322,6 +363,9 @@ def main():
         tolerance = finite_number(request.get("color_tolerance", 24), "color_tolerance")
         if tolerance < 0:
             raise MorphError("color_tolerance must be non-negative")
+        measure_holes = request.get("measure_holes", False)
+        if not isinstance(measure_holes, bool):
+            raise MorphError("measure_holes must be boolean")
         connectivity = request.get("connectivity", 8)
         if isinstance(connectivity, bool) or connectivity not in (4, 8):
             raise MorphError("connectivity must be 4 or 8")
@@ -331,7 +375,27 @@ def main():
         isotropic = request.get("isotropic", False)
         if not isinstance(isotropic, bool):
             raise MorphError("isotropic must be a boolean")
-        scales = parse_scales(request.get("scale_bars"))
+        probe = None
+        if "scale_probe" in request:
+            from scale_bar_probe import analyze, ProbeError
+            spec = request["scale_probe"]
+            if not isotropic or "scale_bars" in request or not isinstance(spec, dict):
+                raise MorphError("scale_probe requires isotropic=true and no manual bars")
+            if "image" in spec or not {"physical_length", "unit", "roi"} <= spec.keys():
+                raise MorphError("provide an independent ROI and label on the same image")
+            left, top, right, bottom = parse_roi(spec["roi"], width, height)
+            if left < roi[2] and roi[0] < right and top < roi[3] and roi[1] < bottom:
+                raise MorphError("scale and target ROIs overlap")
+            options = {k: v for k, v in spec.items() if k not in ("physical_length", "unit")}
+            try:
+                probe = analyze(dict(options, image=image_raw), args.request)
+            except ProbeError as exc:
+                raise MorphError(str(exc)) from exc
+            scales = parse_scales([dict(direction=probe["orientation"], unit=spec["unit"],
+                                        pixel_length=probe["length_pixels"],
+                                        physical_length=spec["physical_length"])])
+        else:
+            scales = parse_scales(request.get("scale_bars"))
         if isotropic and not scales:
             raise MorphError("isotropic=true requires at least one scale bar")
         if "x" in scales and "y" in scales and scales["x"]["unit"] != scales["y"]["unit"]:
@@ -371,7 +435,7 @@ def main():
                 continue
             if (r - target[0]) ** 2 + (g - target[1]) ** 2 + (b - target[2]) ** 2 <= tolerance_sq:
                 mask.add((x, y))
-    components = build_components(mask, connectivity, roi)
+    components = build_components(mask, connectivity, roi, measure_holes)
 
     sx = scales.get("x", {}).get("scale_per_pixel")
     sy = scales.get("y", {}).get("scale_per_pixel")
@@ -393,6 +457,13 @@ def main():
             }
             if scales[key].get("axis_filled_by_isotropic"):
                 channel_scales[key]["axis_filled_by_isotropic"] = True
+            if probe:
+                length = probe["length_pixels"]
+                bound = probe["length_uncertainty_px"]
+                scale_bounds = [scales[key]["physical_length"] / d
+                                for d in (length + bound, length - bound)]
+                channel_scales[key].update(scale_uncertainty_1sigma=None,
+                                           scale_range=scale_bounds)
 
     isotropic_scale = False
     if sx is not None and sy is not None and math.isclose(sx, sy, rel_tol=1e-12, abs_tol=0.0):
@@ -413,8 +484,16 @@ def main():
         if physical_complete:
             area_physical = component["area_px"] * sx * sy
             item["area_physical"] = area_physical
+            if probe:
+                item["area_scale_range"] = [component["area_px"] * v * v for v in scale_bounds]
             if isotropic_scale:
                 item["equivalent_diameter_physical"] = 2.0 * math.sqrt(area_physical / math.pi)
+        if "hole_count" in component:
+            for key in ("hole_area", "filled_area"):
+                item[key + "_physical"] = (item[key + "_px"] * sx * sy
+                                            if sx is not None and sy is not None else None)
+                if probe and physical_complete:
+                    item[key + "_scale_range"] = [item[key + "_px"] * v * v for v in scale_bounds]
         if component["touches_roi_edge"]:
             partial_objects.append(dict(item, exclusion_reason="touches_roi_or_image_boundary"))
         elif component["area_px"] < min_area:
@@ -481,6 +560,7 @@ def main():
         "connectivity": connectivity,
         "min_area_px": min_area,
         "isotropic": isotropic,
+        **({"measure_holes": True} if measure_holes else {}),
         "foreground_pixel_count": len(mask),
         "component_count": len(components),
         "count": len(objects),
@@ -488,6 +568,7 @@ def main():
         "partial_objects": partial_objects,
         "excluded_small_objects": excluded,
         "scales": channel_scales,
+        **({"scale_probe": probe} if probe else {}),
         "physical_complete": physical_complete,
         "isotropic_scale": isotropic_scale,
         "warnings": warnings,
@@ -498,6 +579,11 @@ def main():
             "Components touching the ROI or image boundary are listed under partial_objects and excluded from count because their full extent is unknown.",
         ],
     }
+    if probe and measure_holes:
+        payload["uncertainties"].append(
+            "Hole and filled area ranges propagate scale endpoints ±0.5 px each "
+            "(worst-case length ±1.0 px) at fixed segmentation. Geometric bounds only, "
+            "no standard error, confidence interval, biological identity or significance inferred.")
     if reason:
         payload["reason"] = reason
     write_outputs(args.output_dir, payload)

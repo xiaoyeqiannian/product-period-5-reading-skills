@@ -8,9 +8,9 @@
 
 ## 好作品
 
-Skill 本体是 `SKILL.md`（≤8192 B 的最小可执行闭环与调用路由），随包提供 **28 个脚本**与完整接口手册 `references/modules.md`；公开仓库 <https://github.com/xiaoyeqiannian/product-period-5-reading-skills/tree/main/challenge-f35e4ca5> 与本提交版本逐文件一致（`GITHUB_URL.txt`）。按 `/input/case.json` 的 `organizer_supplied_scope` 逐一解析必做原图与原表，写出 `result.json`（保留 `output_contract` 全部字段 + 真实 `case_id`）。
+Skill 本体是 `SKILL.md`（≤8192 B 的最小可执行闭环与调用路由），随包提供 **30 个脚本**与完整接口手册 `references/modules.md`；公开仓库 <https://github.com/xiaoyeqiannian/product-period-5-reading-skills/tree/main/challenge-f35e4ca5> 为项目链接，版本待核对（`GITHUB_URL.txt`）。按 `/input/case.json` 的 `organizer_supplied_scope` 逐一解析必做原图与原表，写出 `result.json`（保留 `output_contract` 全部字段 + 真实 `case_id`）。
 
-**依赖**：Python 3 + Pillow（`pip install Pillow`）。11 个图像/像素脚本需要 Pillow：`bars.py`、`curve_trace.py`、`heatmap.py`、`image_qc.py`、`legend_patches.py`、`morphology.py`、`panel_probe.py`、`pixel_probe.py`、`scatter.py`、`significance.py`、`stacked_bars.py`；其余 17 个脚本仅用 Python 标准库（含 `autoscale.py`、`calibrate.py`、`legend_match.py`、`errorbars.py`、`headers.py`、`cell_values.py`、`build_result.py`、`validate_result.py`）。
+**依赖**：Python 3 + Pillow（`pip install Pillow`）。12 个图像/像素脚本需要 Pillow：`bars.py`、`build_result.py`（仅 original_pixels 模式）、`curve_trace.py`、`heatmap.py`、`image_qc.py`、`legend_patches.py`、`morphology.py`、`panel_probe.py`、`pixel_probe.py`、`scatter.py`、`significance.py`、`stacked_bars.py`；其余 16 个脚本仅用 Python 标准库（含 `autoscale.py`、`calibrate.py`、`legend_match.py`、`errorbars.py`、`headers.py`、`cell_values.py`、`validate_result.py`）。
 
 核心能力：
 

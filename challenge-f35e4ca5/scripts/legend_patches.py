@@ -382,13 +382,13 @@ def _is_solid_rect(comp, min_pixels):
 def _is_frame_like(comp):
     x0, y0, x1, y1 = comp["bbox"]
     bw, bh = x1 - x0, y1 - y0
+    if max(bw, bh) >= 20 and min(bw, bh) <= 2:
+        return True
     if bw < 2 or bh < 2:
         return False
     cov = _border_coverage(comp)
     if (max(bw, bh) >= 24 and bw >= 6 and bh >= 6
             and cov >= 0.85 and comp["fill"] < 0.5):
-        return True
-    if max(bw, bh) >= 20 and min(bw, bh) <= 2:
         return True
     if max(bw, bh) >= 20 and max(bw / bh, bh / bw) >= 8:
         return True
@@ -405,7 +405,11 @@ def _is_glyph(comp):
     if _is_frame_like(comp):
         return False
     if comp["fill"] >= 0.99 and bw >= 2 and bh >= 2:
-        return False
+        neutral = all(max(px[:3]) - min(px[:3]) <= 12
+                      and max(px[:3]) <= 235 for px in comp["colors"])
+        thin = min(bw, bh) <= 3 and max(bw, bh) <= 24
+        if not (neutral and thin):
+            return False
     return True
 
 
@@ -423,20 +427,16 @@ def _near_glyphs(patch, glyphs):
     pw, ph = px1 - px0, py1 - py0
     max_h = max(24, 4 * ph, 2 * pw)
     max_v = max(16, 3 * ph, 2 * pw)
-    out = []
+    rights, verticals, lefts = [], [], []
     for g in glyphs:
         gx0, gy0, gx1, gy1 = g["bbox"]
         row_overlap = min(py1, gy1) > max(py0, gy0) - max(2, ph // 2)
         if row_overlap:
-            if gx0 >= px1:
-                gap = gx0 - px1
-            elif gx1 <= px0:
-                gap = px0 - gx1
-            else:
-                gap = -1
-            if 0 <= gap <= max_h:
-                out.append(g)
+            if gx0 >= px1 and 0 <= gx0 - px1 <= max_h:
+                rights.append(g)
                 continue
+            if gx1 <= px0 and 0 <= px0 - gx1 <= max_h:
+                lefts.append(g)
         col_overlap = min(px1, gx1) > max(px0, gx0)
         if col_overlap:
             if gy0 >= py1:
@@ -446,8 +446,10 @@ def _near_glyphs(patch, glyphs):
             else:
                 gap = -1
             if 0 <= gap <= max_v:
-                out.append(g)
-    return out
+                verticals.append(g)
+    # Prefer right-side labels/title; left-side glyphs are only labels when no
+    # right-side or vertical label exists (avoids absorbing nearby y-axis ticks).
+    return rights + verticals if (rights or verticals) else lefts
 
 
 def _size_consistent(window):
@@ -481,6 +483,84 @@ def _frame_inner(comp):
     while right > left and colfrac(right - 1) >= 0.5:
         right -= 1
     return [left, top, right, bottom]
+
+
+def _frame_side_coverages(frame):
+    x0, y0, x1, y1 = frame["bbox"]
+    pts = frame["ptset"]
+    bw, bh = x1 - x0, y1 - y0
+    top = sum(1 for x in range(x0, x1)
+              if (x, y0) in pts or (x, y0 + 1) in pts) / float(bw)
+    bottom = sum(1 for x in range(x0, x1)
+                 if (x, y1 - 1) in pts or (x, y1 - 2) in pts) / float(bh)
+    left = sum(1 for y in range(y0, y1)
+               if (x0, y) in pts or (x0 + 1, y) in pts) / float(bh)
+    right = sum(1 for y in range(y0, y1)
+                if (x1 - 1, y) in pts or (x1 - 2, y) in pts) / float(bh)
+    return (top, bottom, left, right)
+
+
+def _grouped_enclosing_frame(comps, swatch_core, content_core, selected_ids):
+    margin = 36
+    mx0, my0 = content_core[0] - margin, content_core[1] - margin
+    mx1, my1 = content_core[2] + margin, content_core[3] + margin
+    members = []
+    for c in comps:
+        if id(c) in selected_ids:
+            continue
+        if _is_solid_rect(c, 1):
+            continue
+        x0, y0, x1, y1 = c["bbox"]
+        bw, bh = x1 - x0, y1 - y0
+        if not (x0 >= mx0 and y0 >= my0 and x1 <= mx1 and y1 <= my1):
+            continue
+        # Enclosing border pieces are outside the content box; this keeps
+        # labels and any data line crossing the legend interior out of the
+        # frame group.
+        if any(content_core[0] <= x < content_core[2]
+               and content_core[1] <= y < content_core[3]
+               for x, y in c["ptset"]):
+            continue
+        thin_segment = c["fill"] >= 0.95 and len(c["colors"]) <= 4 \
+            and min(bw, bh) <= 2 and max(bw, bh) >= 20
+        if _is_glyph(c) and not thin_segment:
+            continue
+        if any(swatch_core[0] <= x < swatch_core[2]
+               and swatch_core[1] <= y < swatch_core[3]
+               for x, y in c["ptset"]):
+            continue
+        members.append(c)
+    if len(members) < 2:
+        return None
+    ub = _bbox_union([m["bbox"] for m in members])
+    if not (ub[0] <= swatch_core[0] and ub[1] <= swatch_core[1]
+            and ub[2] >= swatch_core[2] and ub[3] >= swatch_core[3]
+            and (ub[0] < swatch_core[0] or ub[1] < swatch_core[1]
+                 or ub[2] > swatch_core[2] or ub[3] > swatch_core[3])):
+        return None
+    if not (ub[0] <= content_core[0] and ub[1] <= content_core[1]
+            and ub[2] >= content_core[2] and ub[3] >= content_core[3]):
+        return None
+    ptset = set()
+    points = []
+    colors = Counter()
+    count = 0
+    opaque = True
+    for m in members:
+        ptset.update(m["ptset"])
+        points.extend(m["points"])
+        colors.update(m["colors"])
+        count += m["count"]
+        opaque = opaque and m["opaque"]
+    bw, bh = ub[2] - ub[0], ub[3] - ub[1]
+    frame = dict(bbox=ub, count=count, fill=count / float(bw * bh),
+                 colors=colors, opaque=opaque, points=points, ptset=ptset,
+                 grouped_members=[id(m) for m in members])
+    if frame["fill"] >= 0.5:
+        return None
+    if min(_frame_side_coverages(frame)) < 0.5:
+        return None
+    return frame
 
 
 def _enumerated_windows(patches, n):
@@ -663,6 +743,11 @@ def _discover_candidates(cfg, image, width, height):
                                      < (frame["bbox"][2] - frame["bbox"][0])
                                      * (frame["bbox"][3] - frame["bbox"][1])):
                     frame = c
+        if frame is None:
+            frame = _grouped_enclosing_frame(comps, swatch_core, content, selected_ids)
+        frame_ids = set(frame.get("grouped_members", [])) if frame is not None else set()
+        if frame is not None:
+            frame_ids.add(id(frame))
         record = dict(
             layout=layout, swatch_count=n,
             swatch_bboxes=[p["bbox"] for p in ordered],
@@ -729,7 +814,7 @@ def _discover_candidates(cfg, image, width, height):
                 ck = tuple(c["bbox"])
                 if ck in selected_keys or ck in near_keys:
                     continue
-                if frame is not None and c is frame:
+                if frame is not None and (c is frame or id(c) in frame_ids):
                     continue
                 if _is_glyph(c):
                     continue
@@ -767,7 +852,7 @@ def _discover_candidates(cfg, image, width, height):
         record["status"] = "answered"
         record["payload"] = payload
         isolated = all(
-            id(c) in selected_ids or (frame is not None and c is frame)
+            id(c) in selected_ids or id(c) in frame_ids
             for c in comps)
         record["isolated"] = isolated
         records.append(record)

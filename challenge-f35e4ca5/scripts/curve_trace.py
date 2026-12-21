@@ -144,6 +144,24 @@ def trace(request, request_path):
     if not isinstance(continuous, bool):
         raise TraceRefusal("continuous_line must be boolean")
     color = parse_color(request.get("series_color"))
+    blend = request.get("antialiased", False)
+    if type(blend) is not bool:
+        raise TraceRefusal("antialiased must be boolean")
+    if blend:
+        allowed = {"image", "case_id", "fig_id", "series_id", "plot_bbox", "series_color",
+                   "background_color", "antialiased", "continuous_line", "legend_masks", "color_tolerance"}
+        if request.keys() - allowed:
+            raise TraceRefusal("unknown antialiased field")
+        bg = request.get("background_color")
+        for rgb_value in (bg, request["series_color"]):
+            if not isinstance(rgb_value, list) or len(rgb_value) != 3 or not all(
+                    type(v) is int and 0 <= v <= 255 for v in rgb_value):
+                raise TraceRefusal("expected integer RGB")
+        delta = tuple(a-b for a,b in zip(color, bg))
+        norm = sum(v*v for v in delta)
+        if not norm:
+            raise TraceRefusal("identical colours")
+        weights = {}
     bbox = parse_bbox(request.get("plot_bbox"))
     tolerance = parse_tolerance(request.get("color_tolerance"))
     image_path = resolve_image(image_raw, request_path)
@@ -191,12 +209,19 @@ def trace(request, request_path):
                         continue
                     if masks and any(l <= x < r and t <= y < b for l,t,r,b in masks):
                         continue
+                    if blend:
+                        diff = (r-bg[0], g-bg[1], b-bg[2])
+                        c = min(1., sum(u*v for u,v in zip(diff, delta))/norm)
+                        if c >= .02 and sum((u-c*v)**2 for u,v in zip(diff, delta)) <= 9:
+                            ys.append(y)
+                            weights[x,y] = c
+                        continue
                     dr, dg, db = r - r0, g - g0, b - b0
                     if dr * dr + dg * dg + db * db <= tol2:
                         ys.append(y)
                 if hidden:
                     excluded.append(x)
-                    if not ys:
+                    if not ys and not blend:
                         continue
                 columns.append((x, contiguous_runs(ys)))
 
@@ -255,6 +280,12 @@ def trace(request, request_path):
                         "run_pixels": [lo, hi],
                         "run_length": hi - lo + 1,
                     })
+                    if blend:
+                        rows = range(lo, hi+1)
+                        mass = sum(weights[x,y] for y in rows)
+                        center = sum(y*weights[x,y] for y in rows)/mass
+                        points[-1].update(y_pixel=center, coverage_sum=mass,
+                                          y_pixel_uncertainty=max(.5, center-lo, hi-center))
                 else:
                     ambiguous.append({
                         "x_pixel": float(x),
@@ -305,6 +336,11 @@ def trace(request, request_path):
         "reason": reason,
         "uncertainties": list(UNCERTAINTIES),
     }
+    if blend:
+        payload.update(antialiased=True, background_color=bg, reading_method="coverage_centroid")
+        payload["uncertainties"][0] = (
+            "Integer pixel centres, coverage-weighted y. Geometric localization only: "
+            "x ±0.5 px, y ±max(0.5, distance to furthest run centre), no confidence interval.")
     if excluded:
         payload["alpha_excluded_columns"] = excluded
         payload["uncertainties"].append("Excluded matching pixels with alpha < 255 before masking")

@@ -156,6 +156,32 @@ def parse_number(body):
     return parse_grouped(sign, unsigned)
 
 
+def parse_signed_part(text):
+    text = text.strip()
+    if not text:
+        return None
+    if text.startswith(MINUS):
+        text = '-' + text[1:]
+    return parse_number(text)
+
+
+def symmetric_measurement(token):
+    if token.count('±') == 1 and '+/-' not in token:
+        left, right = token.split('±')
+    elif token.count('+/-') == 1 and '±' not in token:
+        left, right = token.split('+/-')
+    else:
+        return None
+    left, right = left.strip(), right.strip()
+    if not left or not right or right[0] in ('-', MINUS):
+        return None
+    value = parse_signed_part(left)
+    uncertainty = parse_signed_part(right)
+    if value is None or uncertainty is None or uncertainty < 0:
+        return None
+    return value, uncertainty
+
+
 def classify(text, definitions):
     token = text.strip()
     if not token:
@@ -175,6 +201,12 @@ def classify(text, definitions):
         bound, body = match.group(1), body[match.end():]
     if body.startswith(MINUS):
         body = '-' + body[1:]
+    symmetric = symmetric_measurement(body)
+    if symmetric is not None:
+        if bound is not None:
+            return dict(kind='unknown')
+        value, uncertainty = symmetric
+        return dict(kind='measured', value=value, uncertainty=uncertainty)
     value = parse_number(body)
     if value is None:
         return dict(kind='unknown')

@@ -2,6 +2,7 @@ import hashlib
 """Build a point-reading report from checked calibration pairs and tables."""
 from cell_values import classify
 import csv
+from decimal import Decimal, localcontext
 import json
 import math
 import os
@@ -16,7 +17,7 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def check_source_digest(data, case_root, source_id, required):
+def check_source_digest(data, case_root, source_id, required, original=False):
     if not required and "source_image_sha256" not in data:
         return
     digest = data.get("source_image_sha256")
@@ -31,10 +32,20 @@ def check_source_digest(data, case_root, source_id, required):
     image_path.relative_to(base)
     require(image_path.is_file(), "source image missing")
     try:
-        actual = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        content = image_path.read_bytes()
+        actual = hashlib.sha256(content).hexdigest()
     except OSError as exc:
         raise ValueError(f"source image unreadable: {exc}")
     require(actual == digest, "source_image_sha256 mismatch")
+    if original:
+        from io import BytesIO
+        from PIL import Image
+        try:
+            with Image.open(BytesIO(content)) as image:
+                image.load()
+                return image.size
+        except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ValueError("unreadable source image") from exc
 
 
 def verify_reading(point, axis, spec):
@@ -82,16 +93,21 @@ def verify_reading(point, axis, spec):
                 axis + " inconsistent bounds")
 
 
-def load_pair(folder, case_id, case_root=None, source_id=None, require_digest=False):
+def load_pair(folder, case_id, case_root=None, source_id=None, require_digest=False, original=False):
     data = json.loads((folder / "calibration.json").read_text())
     require(data["case_id"] == case_id and data["status"] == "answered", "case or status")
-    check_source_digest(data, case_root, source_id, require_digest)
+    size = check_source_digest(data, case_root, source_id, require_digest or original, original)
     with (folder / "digitized.csv").open(newline="") as f:
         reader = csv.DictReader(f)
         rows = list(reader)
     points = {}
     for point in data["points"]:
-        key = point["id"], point.get("y_axis")
+        if size:
+            xy = point["source_pixel"]
+            require(isinstance(xy, list) and len(xy) == 2 and
+                    all(finite_number(v) and 0 <= v < limit for v, limit in zip(xy, size)),
+                    "source_pixel outside original image")
+        key = point["id"], point.get("y_axis"), point.get("x_axis")
         require(key not in points and key[0], "duplicate or empty point")
         axes = data["axes"]
         y = axes["y"]
@@ -100,14 +116,20 @@ def load_pair(folder, case_id, case_root=None, source_id=None, require_digest=Fa
             y = y[key[1]]
         else:
             require(key[1] is None, "unexpected side")
-        for axis, spec in (("x", axes["x"]), ("y", y)):
+        x = axes["x"]
+        if x.get("dual"):
+            require(key[2] in ("bottom", "top"), "missing x side")
+            x = x[key[2]]
+        else:
+            require("x_axis" not in point, "unexpected x side")
+        for axis, spec in (("x", x), ("y", y)):
             require(point[axis + "_unit"] == spec["unit"], "unit conflict")
             verify_reading(point, axis, spec)
             require(type(point[axis]) in (int, float) and math.isfinite(point[axis]), "invalid value")
         points[key] = point
     pending = points.copy()
     for row in rows:
-        point = pending.pop((row["id"], row.get("y_axis")))
+        point = pending.pop((row["id"], row.get("y_axis"), row.get("x_axis")))
         require(len(reader.fieldnames) == len(point) and set(row) == set(point), "columns")
         for name, value in point.items():
             expected = "" if value is None else str(value)
@@ -188,8 +210,10 @@ def checked_cell_values(payload, label, definitions, thresholds=False):
         require(set(cell) == {"index", "headers", "raw_text"} | set(expected),
                 "unexpected cell fields")
         for key, value in expected.items():
-            if key in ("value", "limit"):
+            if key in ("value", "limit", "uncertainty"):
                 require(finite_number(cell[key]), "invalid numeric field")
+            if key == "uncertainty":
+                require(cell[key] >= 0, "negative uncertainty")
             require(cell[key] == value, f"{label} {key} conflicts with raw_text")
         checked.append(cell)
     if thresholds:
@@ -229,6 +253,8 @@ def build_tables(table_requests, required, root, thresholds=False):
                         kind=cell["kind"])
             if "value" in cell:
                 item["value"] = cell["value"]
+            if "uncertainty" in cell:
+                item["uncertainty"] = cell["uncertainty"]
             if "limit" in cell:
                 item["limit"] = cell["limit"]
             if "limit_label" in cell:
@@ -270,14 +296,17 @@ def build_tables(table_requests, required, root, thresholds=False):
         uncertainties = (["表格单元格按原文字面保留：upper_bound 只作严格上限、"
                           "missing/not_detected 不补零；完整表头链、原文本与语义见 result.tables。"]
                          if has_missing else [])
+    if any("uncertainty" in cell for table in ordered for cell in table["cells"]):
+        uncertainties = list(uncertainties) + [
+            "表格 ± 仅转述原表明示的对称不确定度，其范围仅用于阈值比较。"]
     return ordered, table_claims, uncertainties
 
 
-def point_entries(case_id, source, refs, root, case_root, multi):
+def point_entries(case_id, source, refs, root, case_root, multi, original=False):
     require(isinstance(refs, list) and refs, "request fields")
     cache, answers, claims, points = {}, [], [], []
     for ref in refs:
-        require(isinstance(ref, dict) and set(ref) == {"folder", "id", "side"},
+        require(isinstance(ref, dict) and set(ref) in ({"folder", "id", "side"}, {"folder", "id", "side", "x_axis"}),
                 "references only")
         folder = ref["folder"]
         require(isinstance(folder, str) and folder.strip()
@@ -285,10 +314,15 @@ def point_entries(case_id, source, refs, root, case_root, multi):
         path = (root / folder).resolve()
         path.relative_to(root)
         if path not in cache:
-            cache[path] = load_pair(path, case_id, case_root, source, multi)
-        point = cache[path][ref["id"], ref["side"]]
+            cache[path] = load_pair(path, case_id, case_root, source, multi, original)
+        if "x_axis" in ref:
+            require(ref["x_axis"] in ("bottom", "top"), "invalid x side")
+        point = cache[path][ref["id"], ref["side"], ref.get("x_axis")]
         loc = f"{ref['folder']}/calibration.json #{point['id']} ({ref['side'] or 'single'})"
         text = f"{point['id']}: x≈{point['x']} {point['x_unit']}, y≈{point['y']} {point['y_unit']}"
+        if "x_axis" in point:
+            loc += f" x_axis={point['x_axis']}"
+            text += f" (x_axis={point['x_axis']}, y_axis={ref['side'] or 'single'})"
         points.append(dict(point, reference=ref))
         answers.append(dict(answer=text, reference=ref, source_id=source))
         claims.append(dict(kind="approximate_reading", source_id=source, location=loc,
@@ -309,14 +343,73 @@ def threshold_answers(questions, result, claims):
         require(type(idx) is int and 0 <= idx < len(table["cells"]), "cell index")
         cell = table["cells"][idx]
         metric, unit = q.get("metric"), q.get("unit")
-        label = table["header_paths"][idx][-1].partition(":")[2]
+        labels = [item.partition(":")[2] for item in table["header_paths"][idx]]
+        label = labels[-1]
+        expected = (f"{metric} ({unit})"
+                    if all(isinstance(x, str) and x.strip() for x in (metric, unit)) else None)
+        matches = [x for x in labels if x == expected] if expected is not None else []
+        if len(matches) == 1:
+            label = matches[0]
         kind, limit = cell["kind"], cell.get("limit")
+        target = q.get("target")
+        definition = q.get("definition", "undefined")
+        if "target" in q or "definition" in q:
+            require(target in ("reported_mean", "reported_range", "population")
+                    and definition in ("SD", "SE", "undefined", "CI"), "invalid ± semantics")
+            require(not ({"value", "uncertainty", "raw_text", "judgment"} & q.keys()),
+                    "read values only from original table")
         judgment, reason = "unresolved", "insufficient information: " + kind
-        if not (all(isinstance(x, str) and x.strip() for x in (metric, unit))
-                and label == f"{metric} ({unit})"):
+        if len(matches) != 1:
             reason = "metric or unit missing or mismatched"
+        elif target == "population":
+            if kind == "measured" and "uncertainty" in cell:
+                reason = f"{definition}: reported ± alone cannot establish a population conclusion"
+            else:
+                evidence = {
+                    "measured": "a single reported value",
+                    "upper_bound": "a symbolic detection limit" if "limit_label" in cell else "an upper bound",
+                    "lower_bound": "a lower bound",
+                    "missing": "a missing observation",
+                    "not_detected": "a non-detection",
+                    "unknown": "an unrecognized entry",
+                }[kind]
+                reason = evidence + " cannot establish a population conclusion"
+        elif target == "reported_mean":
+            if kind == "measured":
+                judgment = cell["value"] > t
+            else:
+                reason = f"reported_mean requires a measured cell, got kind {kind}"
+        elif target == "reported_range":
+            if kind == "measured" and "uncertainty" in cell:
+                with localcontext() as ctx:
+                    ctx.prec = 60
+                    v = Decimal(str(cell["value"]))
+                    u = Decimal(str(cell["uncertainty"]))
+                    bound = Decimal(str(t))
+                    if v - u > bound:
+                        judgment = True
+                    elif v + u <= bound:
+                        judgment = False
+                    else:
+                        reason = "reported ± interval does not decide strict > threshold"
+            else:
+                reason = ("reported_range requires a measured ± cell, got kind "
+                          + kind + (" without uncertainty" if kind == "measured" else ""))
         elif kind == "measured":
-            judgment = cell["value"] > t
+            if "uncertainty" in cell:
+                with localcontext() as ctx:
+                    ctx.prec = 60
+                    v = Decimal(str(cell["value"]))
+                    u = Decimal(str(cell["uncertainty"]))
+                    bound = Decimal(str(t))
+                    if v - u > bound:
+                        judgment = True
+                    elif v + u <= bound:
+                        judgment = False
+                    else:
+                        reason = "reported ± interval does not decide strict > threshold"
+            else:
+                judgment = cell["value"] > t
         elif limit is not None and kind == "lower_bound" and limit >= t:
             judgment = True
         elif limit is not None and kind == "upper_bound" and limit <= t:
@@ -325,6 +418,11 @@ def threshold_answers(questions, result, claims):
         answer = dict(question_id=key, source_id=src, cell_index=idx, metric=metric,
                       unit=unit, threshold=t, judgment=judgment, claim_index=len(claims),
                       status="answered", answer=text)
+        if target:
+            answer.update(target=target, definition=definition, raw_text=cell["raw_text"])
+            if "uncertainty" in cell:
+                answer["uncertainty"] = cell["uncertainty"]
+            answer["answer"] = f"{target} [{definition}]: {text}"
         if judgment == "unresolved":
             answer["reason"] = reason
             answer["answer"] += " (" + reason + ")"
@@ -337,6 +435,19 @@ def threshold_answers(questions, result, claims):
 
 
 def build(case, req, root, case_root):
+    req = dict(req)
+    point_queries = []
+    if "point_questions" in req:
+        point_queries = req.pop("point_questions")
+        require(isinstance(point_queries, list) and point_queries and
+                "question_cells" not in case, "invalid point questions or cell mapping")
+    original = req.pop("original_pixels", False)
+    require(type(original) is bool, "original_pixels must be boolean")
+    queries = []
+    if "label_questions" in req:
+        queries = req.pop("label_questions")
+        require(isinstance(queries, list) and queries and "source_html" in case,
+                "label questions require original HTML")
     scope = case["organizer_supplied_scope"]
     images = scope["required_actual_image_files"]
     tables = scope.get("required_literal_source_table_ids", [])
@@ -349,15 +460,18 @@ def build(case, req, root, case_root):
         require(has_tables and isinstance(mapping, dict) and set(mapping) == set(tables),
                 "incomplete source_html")
         seen = set()
+        originals = {}
         for entry in req["tables"]:
             path = table_artifact_path(case_root, mapping[entry["source_id"]], "source_html")
             identity = path.stat()
             key = (identity.st_dev, identity.st_ino)
             require(key not in seen, "shared source_html")
             seen.add(key)
-            original = checked_headers(extract(path.read_text(encoding="utf-8")), "source_html")
+            parsed = extract(path.read_text(encoding="utf-8"))
+            original_headers = checked_headers(parsed, "source_html")
+            originals[entry["source_id"]] = parsed["cells"]
             artifact = table_artifact_path(root, entry["headers"], "headers")
-            require(original == checked_headers(load_artifact(artifact, "headers"), "headers"),
+            require(original_headers == checked_headers(load_artifact(artifact, "headers"), "headers"),
                     "source_html mismatch")
     if "sources" in req:
         allowed = {"sources", "extras"} | ({"tables"} if has_tables else set())
@@ -391,7 +505,7 @@ def build(case, req, root, case_root):
         figures, answers, claims = [], [], []
         for source in images:
             points, ans, cls = point_entries(
-                case["case_id"], source, entries[source]["refs"], root, case_root, True)
+                case["case_id"], source, entries[source]["refs"], root, case_root, True, original)
             figures.append(dict(source_id=source, points=points))
             answers.extend(ans)
             claims.extend(cls)
@@ -401,7 +515,7 @@ def build(case, req, root, case_root):
         source = req["source_id"]
         require(images == [source], "point mode requires one image")
         points, answers, claims = point_entries(
-            case["case_id"], source, req["refs"], root, case_root, False)
+            case["case_id"], source, req["refs"], root, case_root, False, original)
         figures = [dict(source_id=source, points=points)]
     if has_tables:
         table_objs, table_claims, table_uncertainties = build_tables(
@@ -422,11 +536,63 @@ def build(case, req, root, case_root):
         doc = dict(case_id=case["case_id"], status="partial" if tables else "answered",
                    result=result, claims=claims,
                    uncertainties=["表格需另行读取"] if tables else [])
-    if "threshold_questions" in case:
+    has_thresholds = "threshold_questions" in case
+    threshold_ids = set()
+    if has_thresholds:
         require(has_tables, "thresholds require tables")
         threshold_answers(case["threshold_questions"], result, claims)
+        threshold_ids = {a["question_id"] for a in result["answers"]}
         if any(a["judgment"] == "unresolved" for a in result["answers"]):
             doc["status"] = "partial"
+    if queries:
+        if has_thresholds:
+            label_answers = result["answers"]
+        else:
+            result["point_answers"], result["answers"] = answers, []
+            label_answers = result["answers"]
+        ids = set(threshold_ids)
+        for q in queries:
+            require(set(q) == {"question_id", "source_id", "labels"}, "incomplete label query")
+            key, src, labels = q["question_id"], q["source_id"], q["labels"]
+            require(isinstance(key, str) and key.strip() and key not in ids, "invalid question id")
+            ids.add(key)
+            matches = [t for t in table_objs if t["source_id"] == src]
+            require(len(matches) == 1, "unknown or ambiguous table")
+            require(isinstance(labels, list) and len(labels) >= 2 and
+                    all(isinstance(x, str) and x.strip() for x in labels), "missing labels")
+            indices = [c["index"] for c in originals[src]
+                       if [h["label"] for h in c["headers"]] == labels]
+            require(len(indices) == 1, "ambiguous labels" if indices else "no exact label match")
+            idx = indices[0]
+            raw = matches[0]["cells"][idx]["raw_text"]
+            path = matches[0]["header_paths"][idx]
+            label_answers.append(dict(question_id=key, source_id=src, cell_index=idx,
+                header_paths=path, raw_text=raw, answer=raw if raw.strip() else "[blank]",
+                status="answered", claim_index=len(claims)))
+            claims.append(dict(kind="direct_observation", source_id=src, cell_index=idx,
+                location=f"{src} / cell_index={idx} / row_or_col", evidence=f"{path} [{raw}]"))
+    if point_queries:
+        if not (queries or has_thresholds):
+            result["point_answers"], result["answers"] = answers, []
+        used_ids = {a["question_id"] for a in result["answers"]}
+        for query in point_queries:
+            require(isinstance(query, dict), "invalid point question")
+            ref = query.copy()
+            key = ref.pop("question_id")
+            source = ref.pop("source_id")
+            require(all(isinstance(v, str) and v.strip() for v in
+                        (key, source, ref["folder"], ref["id"])) and key not in used_ids,
+                    "invalid point identity or duplicate question")
+            used_ids.add(key)
+            matches = [i for i, a in enumerate(answers)
+                       if a["source_id"] == source and a["reference"] == ref]
+            require(len(matches) == 1, "missing or ambiguous point")
+            i = matches[0]
+            item = answers[i]
+            side = ref["side"] or "single"
+            text = item["answer"] if "x_axis" in ref else f"{item['answer']} (y_axis={side})"
+            result["answers"].append(dict(item, question_id=key, status="answered",
+                                          claim_index=i, answer=text))
     require(set(req["extras"]) == set(case["output_contract"]) - set(doc), "contract extras")
     doc.update(req["extras"])
     return doc
