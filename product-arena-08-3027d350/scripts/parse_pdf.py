@@ -263,6 +263,7 @@ def table_data(page, words, page_no):
             cells.append({"row": ys.index(y0), "col": xs.index(x0),
                           "rowspan": ys.index(y1)-ys.index(y0), "colspan": xs.index(x1)-xs.index(x0),
                           "bbox": [x0,y0,x1,y1], "text": "\n".join(l["text"] for l in sorted(lines,key=lambda l:l["bbox"][1]))})
+        cells.sort(key=lambda c: (c["row"], c["col"]))
         tables.append({"id": f"p{page_no:04}-t{index+1:03}", "page":page_no, "kind":"table_candidate",
                        "bbox": list(table.bbox), "rows":len(ys)-1, "cols":len(xs)-1, "cells": cells,
                        "method":"pdfplumber ruled-line intersections", "review_status":"unreviewed"})
