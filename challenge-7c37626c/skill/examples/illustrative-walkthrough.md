@@ -72,3 +72,16 @@ python3 scripts/formula_check.py --input check.json --out checker-output.json
 The checker's real output for this request reports `numeric_value` 61.25 and a
 consistent `kg/(m*s^2)` dimension. `status` is `partial` because no derivation
 was supplied, which the run must report rather than invent.
+
+## XML cross-check (when both artifacts are supplied)
+
+```bash
+python3 scripts/xml_check.py convert  artifacts/source-formulas.xml --out source-latex.json
+python3 scripts/xml_check.py convert  artifacts/publisher-source.xml --out publisher-latex.json
+python3 scripts/xml_check.py crosscheck --publisher artifacts/publisher-source.xml \
+                                        --formulas artifacts/source-formulas.xml --out crosscheck.json
+```
+
+The cross-check returns `matched`, `mismatched`, `missing_in_publisher` and
+`publisher_only_ids` keyed by `source_id`; every mismatch and missing id goes
+into `uncertainty` / `formula.notes`, and is never silently dropped.

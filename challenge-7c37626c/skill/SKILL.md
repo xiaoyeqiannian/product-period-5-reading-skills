@@ -1,7 +1,7 @@
 ---
 name: formula-parse-math-verify
-version: 1.1.0
-description: Parse formulas from supplied scientific literature into structure-preserving LaTeX, build a symbol ledger with units/ranges/definitions that point back to the source, explain derivations with their assumptions, and verify computable formulas numerically. Use for scientific-formula reading when the case supplies paper text, formula XML/MathML, LaTeX, or a formula image under /input.
+version: 2.0.0
+description: Parse formulas from supplied scientific literature into structure-preserving LaTeX, cross-check derived formula subsets against publisher XML by source id, build a symbol ledger with units/ranges/definitions that point back to the source, explain derivations with their assumptions, and verify computable formulas numerically with a domain and unit guard. Use for scientific-formula reading when the case supplies paper text, formula XML/MathML, LaTeX, or a formula image under /input.
 ---
 
 # Formula Parse, Explain, and Verify
@@ -23,25 +23,6 @@ files. It works only from the material actually supplied in the run.
 4. Copy `case_id` and every identifier exactly as given. Echo any additional
    `output_contract` fields; when a required field has no honest value, emit the
    documented empty/uncertain value instead of a guess.
-
-## Fixed opening — do this before reading any artifact
-
-A run that leaves no structured result scores zero, so never do "read everything, then
-write at the end": the result file must exist from the very start and get better at every
-step.
-
-1. **Read the contract.** From `/input/case.json` and `/input/task.md`, copy `case_id`
-   exactly and collect every `output_contract` field. Use the contract's own names
-   throughout; an unfamiliar field gets an honest structured value, never omission.
-2. **Write the skeleton now.** Write `/app/output/result.json` with `case_id`, `status:
-   "partial"`, and every contract field as an empty-but-valid shell (`[]`, `{}`,
-   `"unknown"`). Keep this file parseable JSON at every point in the run.
-3. **Fill one object at a time.** For each requested object (equation, symbol,
-   derivation step, numeric claim) read its artifact, add the record, and rewrite
-   `result.json`. Never batch to the end.
-
-If step 1 fails, still write a parseable result with the recoverable `case_id`, `status:
-"input_error"`, and the exact error in the reason/coverage field.
 
 ## Pin the scope of the run
 
@@ -84,14 +65,48 @@ unknown with 0, and never present a re-derived guess as a reported result.
    step must be labelled and must not be presented as the authors' derivation.
 5. **Verify numerically when the formula is computable.** Substitute only values that
    have a supplied value and unit. Use `scripts/formula_check.py` to evaluate the
-   expression, propagate units, and flag dimensional inconsistency and order-of-magnitude
-   problems. Record the expression, the substitution table, the unit map, intermediate
-   values, the result with unit, and the outcome (`consistent`, `inconsistent`,
-   `not_computable`). A `common_knowledge` value may be substituted only when explicitly
-   labelled and paired with its source; otherwise the result is `not_computable`.
-6. **Write early, then improve.** The skeleton already exists; now deepen the weakest
-   formula and re-validate after each object. Keep every claim attached to its
+   expression, guard its domain, propagate units, and flag dimensional inconsistency and
+   order-of-magnitude problems. Record the expression, the substitution table, the unit
+   map, intermediate values, the result with unit, and the outcome (`consistent`,
+   `inconsistent`, `not_computable`). A `common_knowledge` value may be substituted only
+   when explicitly labelled and paired with its source; otherwise the result is
+   `not_computable`.
+6. **Write early, then improve.** Save a schema-valid `result.json` after the first pass,
+   then deepen the weakest formula and re-validate. Keep every claim attached to its
    locator so a reviewer can re-run the same steps.
+
+## XML / MathML branch (cases with `publisher-source.xml` or `source-formulas.xml`)
+
+Two of the fixed cases supply two XML artifacts: `publisher-source.xml` is an original
+copy of the publisher XML, `source-formulas.xml` is a derived subset of its formula
+nodes that keeps MathML fractions, sub/superscripts and source ids. Treat them as a
+pair, not as independent inputs:
+
+1. **Convert both, keep ids and paths.** Run, when python3 exists:
+   `python3 scripts/xml_check.py convert /input/artifacts/publisher-source.xml --out /app/work/publisher-latex.json`
+   `python3 scripts/xml_check.py convert /input/artifacts/source-formulas.xml --out /app/work/source-latex.json`
+   Each record carries `formula_id`/`source_id`, `latex`, `xml_path`, `display_number`.
+   If the script fails (missing python3, malformed XML), transcribe the MathML by hand
+   and record that failure in `coverage.reason`; never silently flatten.
+2. **Cross-check by source id.** Run:
+   `python3 scripts/xml_check.py crosscheck --publisher /input/artifacts/publisher-source.xml --formulas /input/artifacts/source-formulas.xml --out /app/work/crosscheck.json`
+   Match by `source_id` / `xml:id`, never by display number alone (duplicate numbers and
+   repeated ids occur). Report `matched`, `mismatched`, `missing_in_publisher`, and
+   `publisher_only_ids`; carry every `mismatched` pair and `missing_in_publisher` id into
+   `uncertainty` / `formula.notes`, never drop a mismatch silently.
+3. **The derived list is a subset, not a linearized answer.** Group rows by the owning
+   `source_id`; one multi-row container (`<mtable>`) is one formula, not one formula per
+   `<mtr>`. Do not infer unlisted formulas or the surrounding derivation from the subset.
+4. **`semantics` and invisible content.** Inside `<semantics>` the first child is the
+   primary expression; `annotation` / `annotation-xml` are secondary. When their token
+   sets differ (e.g. MathML `x^2` vs TeX annotation `2x`), record the conflict, both
+   strings, and a concrete counterexample (at `x=3`, `x^2=9` while `2x=6`) in
+   `uncertainty`; never silently pick one. `<mphantom>` is invisible and is excluded from
+   the visible LaTeX but recorded as `phantom_present`; invisible operators U+2061–U+2064
+   are preserved, not rewritten.
+5. **No formula node.** If the XML has no formula representation, record
+   `formula_status: "absent"` with the inventory locator and report the branch honestly as
+   below; do not reconstruct formulas from outside knowledge.
 
 ## Required result schema
 
@@ -108,8 +123,11 @@ input_error`. `formula_status` and `verification_status` are one of
   "formulas": [
     {
       "formula_id": "exact input id or assigned stable id",
+      "source_id": "id from the XML when present",
       "latex": "structure-preserving LaTeX",
       "source_locator": "artifact + equation id / paragraph id / page",
+      "xml_path": "XML path when the artifact carries one",
+      "display_number": "label when present",
       "formula_status": "present | absent | unreadable | ambiguous",
       "notes": "ambiguities, competing readings, rendering check"
     }
@@ -144,11 +162,12 @@ input_error`. `formula_status` and `verification_status` are one of
     {
       "formula_id": "id",
       "verification_status": "consistent | inconsistent | not_computable | insufficient_evidence",
-      "expression": "computable expression",
+      "expression": "computable expression (no '=' sign)",
       "substitutions": [{"symbol": "rho", "value": 1.225, "unit": "kg/m^3", "source": "supplied | common_knowledge (labelled)"}],
       "unit_check": {"expected": "unit or null", "computed": "unit or null", "consistent": true},
       "intermediates": [{"label": "v^2", "value": 100, "unit": "m^2/s^2"}],
       "result": {"value": 61.25, "unit": "Pa"},
+      "domain_issues": [],
       "checker_output": "path to the checker JSON, or null"
     }
   ],
@@ -174,7 +193,8 @@ input_error`. `formula_status` and `verification_status` are one of
   `boundary_conditions` recorded (empty is allowed only when the step needs none, which
   must be stated).
 - Every numeric verification has a substitution table with units and a unit check; an
-  `inconsistent` result is reported as such, not hidden.
+  `inconsistent` result is reported as such, not hidden. A `not_computable` result keeps
+  its `missing_values`, never a fabricated `0`.
 - Sum every coverage class to the inventory: each requested object is present, absent,
   unreadable, or ambiguous exactly once.
 - If validation fails, repair the result or downgrade its status; never hide a failure.
@@ -188,6 +208,10 @@ input_error`. `formula_status` and `verification_status` are one of
   `ambiguous`, and do not build a numeric verification on it.
 - **Missing unit or missing value:** `unit: "unknown"` / omit the substitution; the
   verification is `not_computable`, never a silent 0.
+- **Domain failure (division by zero, log/sqrt of a non-positive number, complex or**
+  **overflow result):** `formula_check.py` returns status `error` with `domain_issues`;
+  carry that into `verification.verification_status` as `insufficient_evidence` or
+  `inconsistent` with the exact issue, never as a pass.
 - **Input cannot be parsed at all:** still write a valid `result.json` with `status:
   input_error`, every detectable `case_id`, and the exact error in `coverage.reason`.
 - **Case asks for a derivation/recomputation the supply cannot support:** return
@@ -214,15 +238,20 @@ structure; the structure-preserving transcription plus the term-count/delimiter 
 targets that. It tends to define symbols from general knowledge without a locator; the
 ledger's provenance field and quote check separate source definitions from inference.
 It may present an unsourced derivation as the paper's; the per-step `basis` field keeps
-reported and inferred steps apart. It may "verify" a number while dropping units; the
-unit propagation and dimensional check catch sign/unit/order errors. A run that dies
-before writing anything loses everything; the fixed opening keeps a parseable result on
-disk from the first step. Any claim of quality or efficiency gain must be established by
-the platform's matched baseline run, not asserted here.
+reported and inferred steps apart. It may "verify" a number while dropping units or while
+dividing by zero / taking log of a non-positive number; the unit propagation plus the
+domain guard catch sign/unit/order errors and undefined points instead of passing them.
+It may treat a derived formula subset as the full paper or mismatch the subset against the
+publisher by display number; the source-id cross-check catches wrong, missing and
+duplicate ids. Any claim of quality or efficiency gain must be established by the
+platform's matched baseline run, not asserted here.
 
 ## Limits and reuse
 
 This skill reads only supplied material and does not recover missing figures,
 supplements, or derivations. OCR of low-quality images may need human confirmation.
 Reuse the ledger and checker unchanged across scientific domains; never relax the
-provenance or unit rules to make a case look complete.
+provenance, unit or domain rules to make a case look complete. Helper scripts require
+python3 and (for formula_check.py) sympy; when they are unavailable, fall back to hand
+transcription and report `insufficient_evidence` with the import error rather than
+inventing a number.
