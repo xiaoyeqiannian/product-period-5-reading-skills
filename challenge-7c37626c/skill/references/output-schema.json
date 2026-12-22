@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Formula Parse, Explain, and Verify result",
+  "type": "object",
+  "required": ["case_id", "status", "formulas", "symbols", "derivation", "verification", "coverage", "uncertainty", "change_records"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "status": {"enum": ["complete", "partial", "insufficient_evidence", "input_error"]},
+    "formulas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["formula_id", "latex", "source_locator", "formula_status"],
+        "properties": {
+          "formula_id": {"type": "string"},
+          "latex": {"type": "string"},
+          "source_locator": {"type": "string"},
+          "formula_status": {"enum": ["present", "absent", "unreadable", "ambiguous"]},
+          "notes": {"type": "string"}
+        }
+      }
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["symbol", "role", "definition", "unit", "provenance", "first_definition"],
+        "properties": {
+          "symbol": {"type": "string"},
+          "latex": {"type": "string"},
+          "role": {"enum": ["variable", "parameter", "operator", "index", "constant"]},
+          "definition": {"type": "string"},
+          "unit": {"type": "string"},
+          "domain_or_range": {"type": "string"},
+          "first_definition": {"type": "object", "required": ["locator"], "properties": {"locator": {"type": "string"}, "quote": {"type": "string"}}},
+          "provenance": {"enum": ["original_definition", "contextual_inference", "common_knowledge", "unknown"]}
+        }
+      }
+    },
+    "derivation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["step_id", "from_latex", "to_latex", "operation", "basis", "dependencies"],
+        "properties": {
+          "step_id": {"type": "string"},
+          "from_latex": {"type": "string"},
+          "to_latex": {"type": "string"},
+          "operation": {"type": "string"},
+          "assumptions": {"type": "array", "items": {"type": "string"}},
+          "approximations": {"type": "array", "items": {"type": "string"}},
+          "boundary_conditions": {"type": "array", "items": {"type": "string"}},
+          "basis": {"enum": ["reported_step", "inferred_step"]},
+          "dependencies": {"type": "array", "items": {"type": "string"}},
+          "source_locator": {"type": "string"}
+        }
+      }
+    },
+    "verification": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["formula_id", "verification_status", "expression", "substitutions", "unit_check", "result"],
+        "properties": {
+          "formula_id": {"type": "string"},
+          "verification_status": {"enum": ["consistent", "inconsistent", "not_computable", "insufficient_evidence"]},
+          "expression": {"type": "string"},
+          "substitutions": {"type": "array", "items": {"type": "object", "required": ["symbol", "value", "unit", "source"]}},
+          "unit_check": {"type": "object", "properties": {"expected": {"type": ["string", "null"]}, "computed": {"type": ["string", "null"]}, "consistent": {"type": "boolean"}}},
+          "intermediates": {"type": "array"},
+          "result": {"type": "object", "properties": {"value": {"type": ["number", "null"]}, "unit": {"type": ["string", "null"]}}},
+          "checker_output": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["artifacts_read", "present", "absent", "unreadable", "reason"],
+      "properties": {
+        "artifacts_read": {"type": "array", "items": {"type": "string"}},
+        "present": {"type": "array", "items": {"type": "string"}},
+        "absent": {"type": "array", "items": {"type": "string"}},
+        "unreadable": {"type": "array", "items": {"type": "string"}},
+        "reason": {"type": "string"}
+      }
+    },
+    "uncertainty": {"type": "array", "items": {"type": "string"}},
+    "change_records": {"type": "array", "items": {"type": "object", "required": ["at", "change"]}}
+  }
+}
