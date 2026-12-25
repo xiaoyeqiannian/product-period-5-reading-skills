@@ -13,11 +13,8 @@
         "required": ["formula_id", "latex", "source_locator", "formula_status"],
         "properties": {
           "formula_id": {"type": "string"},
-          "source_id": {"type": "string"},
           "latex": {"type": "string"},
           "source_locator": {"type": "string"},
-          "xml_path": {"type": "string"},
-          "display_number": {"type": "string"},
           "formula_status": {"enum": ["present", "absent", "unreadable", "ambiguous"]},
           "notes": {"type": "string"}
         }
@@ -72,7 +69,6 @@
           "unit_check": {"type": "object", "properties": {"expected": {"type": ["string", "null"]}, "computed": {"type": ["string", "null"]}, "consistent": {"type": "boolean"}}},
           "intermediates": {"type": "array"},
           "result": {"type": "object", "properties": {"value": {"type": ["number", "null"]}, "unit": {"type": ["string", "null"]}}},
-          "domain_issues": {"type": "array", "items": {"type": "string"}},
           "checker_output": {"type": ["string", "null"]}
         }
       }
