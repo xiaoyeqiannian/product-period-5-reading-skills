@@ -6,7 +6,6 @@ import hashlib
 import json
 from pathlib import Path
 import kg
-import queries
 
 
 def at(value, pointer):
@@ -132,29 +131,7 @@ def unsupported_schema(schema, path):
     return out
 
 
-def replay_answers(graph_path, answers_path, issues):
-    rows = []
-    try:
-        graph, saved = kg.read(graph_path), kg.read(answers_path)
-        kg.require(isinstance(saved, list) and saved, 'expected nonempty query results')
-        seen = set()
-        for answer in saved:
-            spec = answer['executed_query']
-            kg.require(spec['id'] not in seen, 'duplicate executed query ID')
-            seen.add(spec['id'])
-            fresh = queries.run(graph, spec)
-            match = kg.digest(answer) == kg.digest(fresh)
-            rows.append(dict(id=spec['id'], saved=answer.get('status'),
-                             replayed=fresh['status'], match=match))
-            if not match:
-                issues.append(dict(path=str(answers_path), kind='invalid',
-                                   reason=f"answer differs from final graph for {spec['id']}"))
-    except (ValueError, KeyError, TypeError, AttributeError, OSError, IndexError) as exc:
-        issues.append(dict(path=str(answers_path), kind='invalid', reason=f'replay failed: {exc}'))
-    return rows
-
-
-def validate(case, result, artifacts=(), replay=None):
+def validate(case, result, artifacts=()):
     contract = case.get('output_contract')
     if not isinstance(contract, (dict, bool)) or (isinstance(contract, dict) and not any(k in contract for k in ['type','properties','required','$schema'])):
         issues = [{'path':'$', 'kind':'unsupported', 'reason':'descriptive output_contract requires manual field/type checklist; original contract retained'}]
@@ -169,29 +146,7 @@ def validate(case, result, artifacts=(), replay=None):
         checks.append({'path':str(p), 'exists_nonempty':good})
         if not good:
             issues.append({'path':str(p), 'kind':'invalid', 'reason':'missing/empty declared artifact'})
-    if replay is None:
-        graphs = [p for p in artifacts if Path(p).name == 'graph.json']
-        answers = [p for p in artifacts if Path(p).name in ('answers.json', 'queries.json')]
-        if graphs and answers:
-            if len(graphs) == len(answers) == 1:
-                replay = (graphs[0], answers[0])
-            else:
-                issues.append(dict(path='$', kind='invalid', reason='ambiguous files, specify --replay'))
-    if replay:
-        for field, selected, names in [('graph', replay[0], ('graph.json',)),
-                                       ('answers', replay[1], ('answers.json', 'queries.json'))]:
-            actual = Path(selected).resolve()
-            listed = [Path(p).resolve() for p in artifacts if Path(p).name in names]
-            if listed and actual not in listed:
-                issues.append(dict(path=str(selected), kind='invalid',
-                                   reason=f'replay {field} differs from declared artifacts'))
-            link = result.get(field)
-            if isinstance(link, str) and link.lower().endswith('.json'):
-                if actual != Path(link).resolve():
-                    issues.append(dict(path='$/'+field, kind='invalid',
-                                       reason=f'replay {field} differs from result link'))
-    rows = replay_answers(*replay, issues) if replay else None
-    return {'query_replay':rows, 'status':'passed_supported_contract_checks'  if not issues else 'needs_attention',
+    return {'status':'passed_supported_contract_checks' if not issues else 'needs_attention',
             'issues':issues, 'artifact_checks':checks, 'original_output_contract':contract,
             'limits':['Structural checks do not establish scientific correctness or unlisted artifact existence.']}
 
@@ -200,7 +155,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='command',required=True)
     p=sub.add_parser('map');p.add_argument('--mapping',required=True);p.add_argument('--out',required=True)
-    p=sub.add_parser('check');p.add_argument('--replay',nargs=2,metavar=('GRAPH','ANSWERS'));p.add_argument('--case',required=True);p.add_argument('--result',required=True);p.add_argument('--artifacts',nargs='*',default=[]);p.add_argument('--out',required=True)
+    p=sub.add_parser('check');p.add_argument('--case',required=True);p.add_argument('--result',required=True);p.add_argument('--artifacts',nargs='*',default=[]);p.add_argument('--out',required=True)
     p=sub.add_parser('checkpoint');p.add_argument('--case',required=True);p.add_argument('--result',required=True);p.add_argument('--out',required=True)
     args=parser.parse_args()
     if args.command=='map':
@@ -214,7 +169,7 @@ def main():
             kg.write(args.out,result)
             report=validate(case,result);kg.write(str(args.out)+'.contract-check.json',report)
         else:
-            report=validate(case,result,args.artifacts,args.replay);kg.write(args.out,report)
+            report=validate(case,result,args.artifacts);kg.write(args.out,report)
         print(json.dumps({'status':report['status'],'issues':len(report['issues'])}))
         if args.command=='check' and report['issues']:
             raise SystemExit(2)

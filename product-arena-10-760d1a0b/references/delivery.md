@@ -21,11 +21,7 @@ python3 /skills/weekly-skill/scripts/delivery.py checkpoint --case /input/case.j
 This writes result.json and its separate check report; checkpoint may be incomplete. Improve it in place after actual build/query. Final check:
 
 ```sh
-python3 /skills/weekly-skill/scripts/delivery.py check --case /input/case.json --result /app/output/result.json --artifacts /app/output/graph.json /app/output/queries.json /app/output/graph.svg --replay /app/output/graph.json /app/output/queries.json --out /app/output/contract-check.json
+python3 /skills/weekly-skill/scripts/delivery.py check --case /input/case.json --result /app/output/result.json --artifacts /app/output/graph.json /app/output/queries.json /app/output/graph.svg --out /app/output/contract-check.json
 ```
 
 The checker supports only the documented JSON Schema keywords in `SUPPORTED` (types, properties, required, items, enum/const, length/count/numeric bounds and additionalProperties). Unsupported keywords are explicit `unsupported`, never a pass. Descriptive/list contracts need a manual requirement-to-field/type/artifact checklist; use a provided full validator if available. Preserve original field names/types and contract in the report. The helper neither invents field meanings nor turns its graph into the case's output schema. Explicit `--artifacts` checks actual files; inspect every other linked resource manually. A structural pass is not a scientific success score.
-
-Use --replay with the final graph and raw answer array, including when filenames differ. With one graph.json and one queries.json or answers.json among artifacts, check also selects them automatically. Inspect query_replay (null means no replay). Each row compares the entire saved answer against executing its embedded query again. This does not check for omitted questions. Reconcile IDs and intent against the original questions separately.
-
-Replay checks path agreement for conventional artifact names and local .json links in result fields graph and answers. Resolve relative paths from the working directory. For other field names or multiple file pairs, manually reconcile the delivery links with the replay inputs.

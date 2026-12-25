@@ -24,13 +24,7 @@ def run(graph,spec):
     kg.require(spec.get('id') and spec.get('question'),'query id/question required')
     common={'mode','id','question','entity'}
     if mode=='path':
-        kg.require(not(set(spec)-common-{'steps','end','max_paths','all_conditions'}),'unsupported path query field')
-        shared=spec.get('all_conditions',{})
-        kg.require(isinstance(shared,dict),'all_conditions must be an object')
-        for key,value in shared.items():
-            kg.require(key.strip() and isinstance(value,(str,int,float,bool)) and
-                       str(value).strip().lower() not in {'','not_reported'},
-                       'all_conditions requires reported scalar values')
+        kg.require(not(set(spec)-common-{'steps','end','max_paths'}),'unsupported path query field')
         steps=spec.get('steps',[])
         kg.require(isinstance(steps,list) and 1<=len(steps)<=3,'path requires 1..3 explicit steps')
         cap=spec.get('max_paths',50)
@@ -46,8 +40,6 @@ def run(graph,spec):
             nxt=[]
             for node,claims,visited in frontier:
                 for c in graph['claims']:
-                    if any(k not in c['conditions'] or type(c['conditions'][k]) is not type(v)
-                           or c['conditions'][k]!=v for k,v in shared.items()):continue
                     targets=[]
                     if direction in {'out','both'} and c['subject']==node:targets.append(c['object'])
                     if direction in {'in','both'} and c['object']==node:targets.append(c['subject'])

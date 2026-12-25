@@ -150,7 +150,6 @@ def build(corpus, annotations, previous=None):
         require(isinstance(e.get("mentions"), list) and e["mentions"], f"entity mentions required: {key}")
         e["evidence"] = verify_evidence(e["mentions"], paragraphs)
         for mention, verified in zip(e["mentions"], e["evidence"]):
-            verified.update(member_key=key, surface=mention.get("surface"))
             require(verified["source_id"] == e["source_id"], f"entity must be source-scoped: {key}")
             require(norm(mention.get("surface", "")) and norm(mention["surface"]) in verified["quote"],
                     f"mention surface absent from quote: {key}")
